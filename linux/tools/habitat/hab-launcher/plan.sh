@@ -22,7 +22,7 @@ pkg_build_deps=(
 	core/grep
 	core/make
 	core/protobuf
-	core/rust
+	core/rust/1.85.0
 	core/sed
 )
 pkg_bin_dirs=(bin)

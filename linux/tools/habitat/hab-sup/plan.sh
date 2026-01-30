@@ -20,7 +20,7 @@ pkg_build_deps=(
 	core/gcc
 	core/perl
 	core/protobuf
-	core/rust
+	core/rust/1.85.0
 	core/raml2html
 	core/pkg-config
 )
