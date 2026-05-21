@@ -3,6 +3,7 @@
 #   2. Identical wrapper script copies have not diverged
 #   3. Every plan.sh/plan.ps1 declares required metadata fields (schema contract)
 #   4. The set of linux/ pkg_names matches the golden snapshot
+#   5. Emits structured JSON log lines + GitHub Step Summary (observability)
 name: Validate Architecture Diagram
 
 on:
@@ -34,7 +35,7 @@ jobs:
         uses: actions/checkout@v4.6.2
 
       - name: Make scripts executable
-        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh
 
       - name: Run path validation
         run: scripts/validate-arch-diagram.sh
@@ -44,3 +45,11 @@ jobs:
 
       - name: Run plan schema contract tests
         run: scripts/contract-test-plan-schema.sh
+
+      - name: Emit structured observability summary
+        # Runs all checks again with timing; writes JSON log lines to stdout
+        # and a Markdown table to the GitHub Actions Step Summary (visible in
+        # the "Summary" tab of this workflow run in the Actions UI).
+        # JSON lines can be ingested by any log aggregator (Datadog, Splunk, etc.).
+        # See CONTRIBUTING.md § "Observability" for details.
+        run: scripts/ci-observe.sh
