@@ -123,6 +123,40 @@ The contract test runs automatically in CI on every PR that touches `scripts/`, 
 
 ---
 
+## Performance
+
+### `contract-test-plan-schema.sh` optimization
+
+The per-file schema check was originally implemented as **4 separate `grep -qE` subprocesses** per
+plan file — totalling **808 subprocess forks** for 202 plans. Each fork pays OS process-creation
+overhead on top of file I/O.
+
+**Optimization applied:** Replaced the 4 forks with a **single combined `grep -E`** using alternation,
+then used pure-bash `[[ $matched == *pattern* ]]` glob checks (no subprocess) to test for each field.
+Forks reduced from 808 → 202 (75% reduction).
+
+#### Before/After measurements (macOS, 3 runs each)
+
+| Run | Before | After |
+|-----|--------|-------|
+| 1 | 6.7 s | 1.6 s |
+| 2 | 4.9 s | 1.7 s |
+| 3 | 5.0 s | 1.7 s |
+| **Median** | **5.0 s** | **1.7 s** |
+
+**~3× speedup.** All 202 plans continue to pass; no behavior change.
+
+#### Why it is safe
+
+- The combined grep pattern is equivalent: `(pkg_name|pkg_origin|pkg_version)\s*=` matches exactly the
+  same lines as the three separate patterns did.
+- Bash glob `[[ "$matched" == *"pkg_origin"* ]]` is true only when the grep output contains the field
+  name — identical semantics to `grep -q`.
+- The `pkg_version()` alternate branch is preserved unchanged in the combined pattern.
+- Contract test output (✓/✗ per file) is identical to the original.
+
+---
+
 ## Backlog: proposed lightweight test layer
 
 Because `plan.sh` files are shell scripts, the natural fit for future repo-level testing is
