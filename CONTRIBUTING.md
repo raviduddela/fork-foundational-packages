@@ -130,9 +130,65 @@ JSON metric line emitted to stdout:
 
 To make the soft gate block merges (e.g., to enforce 100% plan schema on every PR):
 
-1. Remove `continue-on-error: true` from the `advisory` job
-2. Add `advisory` to your branch protection required status checks
+1. Remove `continue-on-error: true` from the `strict` matrix leg
+2. Add `soft-gate (strict)` to your branch protection required status checks
 3. Update this section to reflect the new policy
+
+---
+
+## Flag lifecycle: `SOFT_GATE_STRICT`
+
+This flag controls whether `scripts/ci-soft-gate.sh` exits non-zero when a threshold
+is breached. It implements the advisory → hard-gate promotion path without requiring
+workflow YAML changes.
+
+| Property | Value |
+|----------|-------|
+| **Name** | `SOFT_GATE_STRICT` |
+| **Type** | Environment variable (`0` or `1`) |
+| **Default** | `0` — advisory, always exits 0 |
+| **Created** | 2026-05-22 |
+| **Scope** | `scripts/ci-soft-gate.sh` only |
+
+### States
+
+**OFF (default — advisory):**
+```bash
+bash scripts/ci-soft-gate.sh        # SOFT_GATE_STRICT defaults to 0
+# or
+SOFT_GATE_STRICT=0 bash scripts/ci-soft-gate.sh
+```
+- Warnings shown as ⚠️ in output and Step Summary
+- Always exits 0 — merge is never blocked
+- CI matrix leg: `soft-gate (advisory)` with `continue-on-error: true`
+
+**ON (strict — hard gate):**
+```bash
+SOFT_GATE_STRICT=1 bash scripts/ci-soft-gate.sh
+```
+- Same metrics computed, same thresholds
+- Any warning → exits 1 with `❌ (SOFT_GATE_STRICT=1)` message
+- CI matrix leg: `soft-gate (strict)` with `continue-on-error: false`
+
+### Local validation evidence
+
+```
+# SOFT_GATE_STRICT=0 (advisory, warning condition):
+⚠️  ADVISORY: Architecture path coverage 90% (10/11) — expected 100%
+Soft gate: 1 advisory warning(s) ⚠️  — non-blocking, merge not prevented
+exit=0  ✅ does not block
+
+# SOFT_GATE_STRICT=1 (strict, same warning condition):
+⚠️  ADVISORY: Architecture path coverage 90% (10/11) — expected 100%
+Soft gate: 1 warning(s) treated as failure(s) ❌  (SOFT_GATE_STRICT=1)
+exit=1  ✅ correctly blocks
+```
+
+### Removal criteria
+
+Remove this flag (and always exit non-zero on warnings) when:
+- The strict leg has been a required status check for ≥ 1 release cycle with no issues
+- All existing warnings have been resolved or formally accepted
 
 ---
 
