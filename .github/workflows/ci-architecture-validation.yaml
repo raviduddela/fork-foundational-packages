@@ -53,3 +53,30 @@ jobs:
         # JSON lines can be ingested by any log aggregator (Datadog, Splunk, etc.).
         # See CONTRIBUTING.md § "Observability" for details.
         run: scripts/ci-observe.sh
+
+  # ── Advisory soft-gate job ──────────────────────────────────────────────────
+  # This job NEVER blocks merges:
+  #   - continue-on-error: true  → a non-zero exit does not fail the workflow
+  #   - if: always()             → runs even when the `validate` job fails
+  #
+  # It computes coverage proxies (path coverage, wrapper parity, plan schema
+  # completeness, plan count drift) and writes a Markdown table to the
+  # GitHub Actions Step Summary (visible under the "Summary" tab).
+  #
+  # To make this job a required status check, remove continue-on-error and
+  # add it to your branch protection rules. See CONTRIBUTING.md § "Soft gating".
+  advisory:
+    name: Soft coverage gate (advisory)
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [validate]
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.6.2
+
+      - name: Make soft-gate script executable
+        run: chmod +x scripts/ci-soft-gate.sh
+
+      - name: Run soft coverage gate
+        run: scripts/ci-soft-gate.sh
