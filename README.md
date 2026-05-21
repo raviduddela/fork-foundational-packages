@@ -11,6 +11,7 @@ organised by platform (`linux/`, `windows/`) and category (compilers, libraries,
 | [`docs/onboarding-walk.md`](docs/onboarding-walk.md) | **Start here** — paste into Copilot Chat to get oriented; describes the Walk workflow |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to add packages, run local checks, branching strategy, and PR expectations |
 | [`SECURITY.md`](SECURITY.md) | Vulnerability reporting, secret scanning process, and known remediations |
+| [`docs/backlog.md`](docs/backlog.md) | Future work — 5 backlog items with acceptance criteria and code path links |
 
 ## Testing and coverage
 
