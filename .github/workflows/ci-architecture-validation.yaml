@@ -35,7 +35,13 @@ jobs:
         uses: actions/checkout@v4.6.2
 
       - name: Make scripts executable
-        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh scripts/retry.sh
+
+      - name: Run retry helper unit tests
+        # Validates retry-with-backoff logic: success path, transient failure recovery,
+        # exhaustion behaviour, and backoff cap.  Tests use RETRY_SLEEP_CMD=: (no-op sleep)
+        # so this step completes in under 1s.  See scripts/tests/test-retry.sh.
+        run: bash scripts/tests/test-retry.sh
 
       - name: ShellCheck scripts/ (strict)
         # Path-scoped static analysis for scripts/ only — does not affect plan.sh files.
@@ -46,7 +52,8 @@ jobs:
         run: |
           cd scripts
           for f in validate-arch-diagram.sh check-wrapper-parity.sh \
-                   contract-test-plan-schema.sh ci-observe.sh ci-soft-gate.sh; do
+                   contract-test-plan-schema.sh ci-observe.sh ci-soft-gate.sh \
+                   retry.sh tests/test-retry.sh; do
             echo "Checking $f..."
             shellcheck "$f"
           done
