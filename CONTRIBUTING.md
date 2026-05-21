@@ -40,39 +40,35 @@ build linux/development/libraries/openssl/glibc/x86_64-linux
 
 `do_check()` runs automatically during `build` if `HAB_DO_CHECK=1` is set.
 
-### The one locally-runnable check: path validation
+### The locally-runnable checks
 
-The script `scripts/validate-arch-diagram.sh` is the only check that runs outside a Habitat build
-sandbox. It validates that every file path referenced in `docs/architecture.md` still exists in the
-repository.
+Two scripts in `scripts/` run outside a Habitat build sandbox.
+
+#### Path validation
+
+Validates that every file path referenced in `docs/architecture.md` still exists in the repo.
 
 ```bash
-# Run from repo root
 bash scripts/validate-arch-diagram.sh
+# All 10 paths verified ✓
 ```
 
-Expected output:
+#### Wrapper parity check
 
-```
-  ✓  linux/bootstrap/stage0/glibc/plan.sh
-  ✓  linux/data/cacerts/plan.sh
-  ✓  linux/development/compilers/gcc/14/base/x86_64-linux/plan.sh
-  ✓  linux/development/libraries/glibc/plan.sh
-  ✓  linux/development/libraries/openssl/glibc/x86_64-linux/plan.sh
-  ✓  linux/development/libraries/zlib/glibc/plan.sh
-  ✓  linux/tools/habitat/hab-backline/plan.sh
-  ✓  linux/tools/habitat/hab-plan-build/plan.sh
-  ✓  linux/tools/habitat/hab-sup/plan.sh
-  ✓  linux/tools/networking/curl/plan.sh
+Asserts that wrapper script copies which must be byte-for-byte identical have not silently diverged.
+Wrapper files (`cc-wrapper.sh`, `ld-wrapper.sh`, `rustc-wrapper.sh`) are Habitat build-time
+templates — each package keeps its own copy, but identical copies must stay in sync.
 
-All 10 paths verified ✓
+```bash
+bash scripts/check-wrapper-parity.sh
+# All wrapper parity checks passed ✓
 ```
 
-This check runs automatically in CI via
-[`.github/workflows/ci-architecture-validation.yaml`](.github/workflows/ci-architecture-validation.yaml)
-on every PR that touches `docs/` or the script itself.
+Both scripts run together in CI via
+[`ci-architecture-validation`](.github/workflows/ci-architecture-validation.yaml)
+on every PR that touches `docs/`, either script, or any wrapper file.
 
-**Proxy coverage:** 10/10 documented paths verified = **100% path coverage** of the architecture diagram.
+**Proxy coverage:** 10/10 documented paths verified + 7/7 wrapper pairs verified = **100%** of checks green.
 
 ---
 
