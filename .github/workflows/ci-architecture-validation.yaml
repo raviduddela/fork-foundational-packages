@@ -54,23 +54,32 @@ jobs:
         # See CONTRIBUTING.md § "Observability" for details.
         run: scripts/ci-observe.sh
 
-  # ── Advisory soft-gate job ──────────────────────────────────────────────────
-  # This job NEVER blocks merges:
-  #   - continue-on-error: true  → a non-zero exit does not fail the workflow
-  #   - if: always()             → runs even when the `validate` job fails
+  # ── Soft-gate matrix job ────────────────────────────────────────────────────
+  # Runs ci-soft-gate.sh in both modes via a matrix:
   #
-  # It computes coverage proxies (path coverage, wrapper parity, plan schema
-  # completeness, plan count drift) and writes a Markdown table to the
-  # GitHub Actions Step Summary (visible under the "Summary" tab).
+  #   advisory (SOFT_GATE_STRICT=0): continue-on-error: true  — never blocks merges
+  #   strict   (SOFT_GATE_STRICT=1): continue-on-error: false — fails if any threshold breached
   #
-  # To make this job a required status check, remove continue-on-error and
-  # add it to your branch protection rules. See CONTRIBUTING.md § "Soft gating".
-  advisory:
-    name: Soft coverage gate (advisory)
+  # The advisory leg always runs (if: always()). The strict leg runs only on push to main
+  # so it doesn't gate feature PRs by default.
+  #
+  # See CONTRIBUTING.md § "Soft coverage gating" and "Flag lifecycle: SOFT_GATE_STRICT".
+  soft-gate:
+    name: "Soft gate (${{ matrix.mode }})"
     runs-on: ubuntu-latest
     if: always()
     needs: [validate]
-    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: advisory
+            strict: "0"
+            continue_on_error: true
+          - mode: strict
+            strict: "1"
+            continue_on_error: false
+    continue-on-error: ${{ matrix.continue_on_error }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4.6.2
@@ -78,5 +87,7 @@ jobs:
       - name: Make soft-gate script executable
         run: chmod +x scripts/ci-soft-gate.sh
 
-      - name: Run soft coverage gate
+      - name: Run soft coverage gate (${{ matrix.mode }})
+        env:
+          SOFT_GATE_STRICT: ${{ matrix.strict }}
         run: scripts/ci-soft-gate.sh
