@@ -92,6 +92,8 @@ run_check() {
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     local icon="✅"
     [[ "$status" == "fail" ]] && icon="❌"
+    # %s are printf format specifiers, not shell variable expansions (SC2016 false positive)
+    # shellcheck disable=SC2016
     printf '| %s | `%s` | %s | %s ms | %s |\n' \
       "$icon" "$name" "$status" "$duration_ms" "$items ${label}" \
       >> "${GITHUB_STEP_SUMMARY}"

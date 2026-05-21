@@ -173,7 +173,6 @@ fi
 # ─── 4. Plan count drift ─────────────────────────────────────────────────────
 
 GOLDEN_COUNT=0
-CURRENT_COUNT=$TOTAL_PLANS
 DRIFT_PCT=0
 DRIFT_STATUS="pass"
 
@@ -198,8 +197,8 @@ fi
 
 printf '{"timestamp":"%s","check":"soft-gate","status":"%s","mode":"%s","path_pct":%s,"wrapper_pct":%s,"schema_pct":%s,"plan_drift_pct":%s,"warnings":%s}\n' \
   "$(now_iso)" \
-  "$([ $WARN_COUNT -eq 0 ] && echo "pass" || echo "warn")" \
-  "$([ "$SOFT_GATE_STRICT" == "1" ] && echo "strict" || echo "advisory")" \
+  "$([[ $WARN_COUNT -eq 0 ]] && echo "pass" || echo "warn")" \
+  "$([[ "$SOFT_GATE_STRICT" == "1" ]] && echo "strict" || echo "advisory")" \
   "$PATH_PCT" "$WRAPPER_PCT" "$SCHEMA_PCT" "$DRIFT_PCT" "$WARN_COUNT"
 
 # ─── GitHub Step Summary ──────────────────────────────────────────────────────
