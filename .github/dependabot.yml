@@ -1,0 +1,23 @@
+# Dependabot configuration
+# Keeps GitHub Actions version pins up-to-date automatically.
+#
+# Dependabot will open PRs weekly when newer patch/minor versions are available
+# for any `uses:` reference in .github/workflows/.
+#
+# To pin an action back to a previous version after a failed upgrade:
+#   1. Revert the version string in the relevant workflow file
+#   2. Commit the revert: git revert <commit-sha>
+#
+# See CONTRIBUTING.md § "Dependency upgrades" for full upgrade/rollback procedure.
+
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(deps)"
