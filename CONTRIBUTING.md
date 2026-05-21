@@ -366,6 +366,64 @@ on every PR that touches `docs/`, either script, or any wrapper file.
 
 ---
 
+## Resilience: retry-with-backoff helper
+
+`scripts/retry.sh` provides a lightweight exponential-backoff retry function for any shell command
+that may fail transiently.  It is sourced by `ci-observe.sh` to wrap each validation sub-script
+call.
+
+### How it works
+
+```
+retry_with_backoff <max_retries> <initial_delay_s> <max_delay_s> <command> [args...]
+```
+
+Each failure sleeps `initial_delay_s`, then doubles the delay on the next failure, capped at
+`max_delay_s`.  Returns 0 if any attempt succeeds; returns the last non-zero exit code after all
+retries are exhausted.
+
+### Tuning parameters
+
+| Variable | Default | Description |
+|---|---|---|
+| `RETRY_MAX` | `3` | Maximum number of attempts (1 = no retries) |
+| `RETRY_INITIAL_DELAY` | `2` | Seconds to wait after the first failure |
+| `RETRY_MAX_DELAY` | `16` | Upper bound on inter-attempt sleep |
+
+Set these in the environment before invoking any script that sources `retry.sh`:
+
+```bash
+RETRY_MAX=5 RETRY_INITIAL_DELAY=1 RETRY_MAX_DELAY=8 bash scripts/ci-observe.sh
+```
+
+### Running the unit tests
+
+```bash
+bash scripts/tests/test-retry.sh
+```
+
+Tests use `RETRY_SLEEP_CMD=:` (a no-op) so the suite completes in under 1 second.  The test
+file covers: immediate success, transient recovery, exhaustion, max_retries=1, and backoff-cap
+behaviour (15 assertions total).
+
+### Rollback
+
+To remove retry behaviour from `ci-observe.sh`:
+
+1. Remove the `source "${REPO_ROOT}/scripts/retry.sh"` line and the three `RETRY_*` defaults above it
+2. Replace the `retry_with_backoff "$RETRY_MAX" ...` call in `run_check` with the bare `bash "${REPO_ROOT}/${script}"` call
+3. Delete `scripts/retry.sh` and `scripts/tests/test-retry.sh`
+
+No state is persisted by the helper; removal is safe at any time.
+
+### Suppression in ShellCheck
+
+The `source` directive for `retry.sh` uses a dynamic path and is suppressed with `SC1091`
+(cannot follow dynamic source at analysis time — the path is valid at runtime).  This suppression
+is applied in both `ci-observe.sh` and `scripts/tests/test-retry.sh`.
+
+---
+
 ## Contract tests
 
 The file `scripts/contract-test-plan-schema.sh` runs two contract checks:

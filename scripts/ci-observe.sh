@@ -31,6 +31,20 @@ JSON_ONLY=0
 
 OVERALL_STATUS=0  # track whether any check failed
 
+# ─── resilience helper ───────────────────────────────────────────────────────
+
+# Source retry-with-backoff helper.
+# Tuning parameters (set in environment to override defaults):
+#   RETRY_MAX           — max attempts per check    (default: 3)
+#   RETRY_INITIAL_DELAY — initial backoff in seconds (default: 2)
+#   RETRY_MAX_DELAY     — backoff cap in seconds     (default: 16)
+# Set RETRY_SLEEP_CMD=: to skip real sleeps (used by test suite).
+: "${RETRY_MAX:=3}"
+: "${RETRY_INITIAL_DELAY:=2}"
+: "${RETRY_MAX_DELAY:=16}"
+# shellcheck source=retry.sh disable=SC1091
+source "${REPO_ROOT}/scripts/retry.sh"
+
 # ─── helpers ────────────────────────────────────────────────────────────────
 
 now_iso() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
@@ -61,9 +75,10 @@ run_check() {
 
   t_start=$(now_ms)
 
-  # Capture output; preserve exit code
+  # Capture output; preserve exit code; retry on transient failures
   local out exit_code=0
-  out=$(bash "${REPO_ROOT}/${script}" 2>&1) || exit_code=$?
+  out=$(retry_with_backoff "$RETRY_MAX" "$RETRY_INITIAL_DELAY" "$RETRY_MAX_DELAY" \
+          bash "${REPO_ROOT}/${script}" 2>&1) || exit_code=$?
 
   t_end=$(now_ms)
   duration_ms=$((t_end - t_start))
