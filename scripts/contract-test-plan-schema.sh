@@ -105,6 +105,8 @@ else
     GOLDEN_FAILURES=0
   else
     echo "  ✗  Golden snapshot DIVERGED:" >&2
+    # ${var//search/replace} cannot prefix each line; sed is the right tool here (SC2001 not applicable)
+    # shellcheck disable=SC2001
     echo "${DIFF_OUTPUT}" | sed 's/^/       /' >&2
     echo "" >&2
     echo "  Lines starting with '<' are in the golden file but not in the repo (removed/renamed)." >&2

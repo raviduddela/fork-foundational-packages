@@ -256,6 +256,53 @@ Each Dependabot PR should be reviewed for the same criteria as a manual upgrade:
 
 ## Testing and Coverage
 
+## ShellCheck static analysis
+
+Shell scripts under `scripts/` are checked with [ShellCheck](https://www.shellcheck.net/) as a blocking CI step.
+
+### Configuration
+
+`scripts/.shellcheckrc` sets the scope, severity, and optional rules:
+
+| Setting | Value | Reason |
+|---------|-------|--------|
+| `severity` | `warning` | Suppress info/style noise; only enforce actionable findings |
+| `add-default-case` | enabled | Flag `case` statements missing a wildcard arm |
+| `avoid-nullary-conditions` | enabled | Prefer `[ -n "$var" ]` over `[ "$var" ]` |
+| `deprecate-which` | enabled | Prefer `command -v` for portability |
+| `require-double-brackets` | enabled | Prefer `[[ ]]` over `[ ]` in bash |
+
+The `.shellcheckrc` is scoped to `scripts/` only. It does **not** apply to `linux/*/plan.sh` or
+`windows/*/plan.ps1` files, which are managed upstream and are not modified by this project.
+
+### Running locally
+
+```bash
+# Run shellcheck with the project config (from repo root)
+shellcheck --rcfile=scripts/.shellcheckrc \
+  scripts/validate-arch-diagram.sh \
+  scripts/check-wrapper-parity.sh \
+  scripts/contract-test-plan-schema.sh \
+  scripts/ci-observe.sh \
+  scripts/ci-soft-gate.sh
+```
+
+### ShellCheck suppressions
+
+All inline `# shellcheck disable` directives are documented here with rationale.
+
+| File | Rule | Location | Rationale |
+|------|------|----------|-----------|
+| `scripts/ci-observe.sh` | SC2016 | `printf '| %s \| ...'` | `%s` tokens are `printf` format specifiers, not shell variable expansions. Single quotes are correct here. ShellCheck cannot distinguish printf format strings from variable expansion contexts. |
+| `scripts/contract-test-plan-schema.sh` | SC2001 | `sed 's/^/ /'` | ShellCheck suggests `${var//search/replace}` but bash parameter expansion cannot add a prefix to every line of a multi-line string. `sed` is the correct tool for per-line prefixing. |
+
+To add a new suppression:
+1. Place `# shellcheck disable=SCXXXX` on the line immediately before the flagged code
+2. Add a comment on the line above the directive explaining *why* the finding does not apply
+3. Add a row to the table above in this file
+
+
+
 ### Finding: no standalone test framework
 
 This repository does **not** contain a language-level test framework (no pytest, no Jest, no RSpec, etc.).

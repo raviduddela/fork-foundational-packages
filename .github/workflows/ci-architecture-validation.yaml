@@ -35,7 +35,22 @@ jobs:
         uses: actions/checkout@v4.6.2
 
       - name: Make scripts executable
-        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh
+
+      - name: ShellCheck scripts/ (strict)
+        # Path-scoped static analysis for scripts/ only — does not affect plan.sh files.
+        # Config: scripts/.shellcheckrc (severity=warning, optional checks enabled).
+        # All suppressions are documented in CONTRIBUTING.md § "ShellCheck suppressions".
+        # Note: files are checked individually; shellcheck picks up scripts/.shellcheckrc
+        # automatically when run from the scripts/ directory.
+        run: |
+          cd scripts
+          for f in validate-arch-diagram.sh check-wrapper-parity.sh \
+                   contract-test-plan-schema.sh ci-observe.sh ci-soft-gate.sh; do
+            echo "Checking $f..."
+            shellcheck "$f"
+          done
+          echo "ShellCheck: all scripts clean ✅"
 
       - name: Run path validation
         run: scripts/validate-arch-diagram.sh
