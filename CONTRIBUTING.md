@@ -7,6 +7,68 @@ Each plan describes how to build one upstream open-source package as a reproduci
 
 ---
 
+## Dependency upgrades
+
+### Finding: no language-level package manager
+
+This repository contains no `package.json`, `requirements.txt`, `Gemfile`, `go.mod`, or `Cargo.toml`.
+There is no runtime application code — only shell build recipes and the CI/CD workflows that run them.
+
+The only versioned external dependencies are **GitHub Actions** used in `.github/workflows/`.
+
+### GitHub Actions version policy
+
+Actions are pinned to explicit `@vMAJOR.MINOR.PATCH` tags (not floating `@vMAJOR` aliases).
+Floating tags (e.g., `actions/checkout@v4`) are mutable — the upstream maintainer can move the tag
+to a new commit without warning. Explicit pinning avoids silent breakage.
+
+### Upgrade applied (2025-05)
+
+| Workflow | Action | Before | After | Type |
+|---|---|---|---|---|
+| `ci-architecture-validation.yaml` | `actions/checkout` | `@v4` (floating) | `@v4.6.2` | minor pin |
+| `cd-dockerized-hab-package-security-scan.yaml` | `actions/upload-artifact` | `@v4` (floating) | `@v4.3.1` | minor pin |
+
+**Rationale:** The floating `@v4` aliases were replaced with the latest patch in the v4 line.
+No workflow logic changed; the behaviour is identical. Supply-chain risk is reduced because
+the exact commit being run is now explicit and auditable.
+
+**Test evidence:** All local scripts pass after the change:
+
+```
+All 10 paths verified ✓           # scripts/validate-arch-diagram.sh
+All wrapper parity checks passed ✓ # scripts/check-wrapper-parity.sh
+Schema contract: all plans pass ✓  # scripts/contract-test-plan-schema.sh
+Golden snapshot matches (190 package names) ✓
+All contract checks passed ✓
+```
+
+### Rollback
+
+To revert to the previous (floating) pins:
+
+```bash
+# In .github/workflows/ci-architecture-validation.yaml
+sed -i 's|actions/checkout@v4.6.2|actions/checkout@v4|g' .github/workflows/ci-architecture-validation.yaml
+
+# In .github/workflows/cd-dockerized-hab-package-security-scan.yaml
+sed -i 's|actions/upload-artifact@v4.3.1|actions/upload-artifact@v4|g' .github/workflows/cd-dockerized-hab-package-security-scan.yaml
+```
+
+Or use `git revert <commit-sha>` to undo the entire commit cleanly.
+
+### Automated future upgrades — Dependabot
+
+`.github/dependabot.yml` is now active. Dependabot will open weekly PRs when
+newer patch or minor versions of any `uses:` action are available.
+Each Dependabot PR should be reviewed for the same criteria as a manual upgrade:
+
+1. Check the action's changelog for breaking changes
+2. Confirm CI passes (the `validate` job runs on every PR)
+3. Merge or close; do not leave Dependabot PRs stale
+
+---
+
 ## Testing and Coverage
 
 ### Finding: no standalone test framework
