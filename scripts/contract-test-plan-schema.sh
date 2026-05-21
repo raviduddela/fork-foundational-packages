@@ -42,12 +42,16 @@ while IFS= read -r plan_file; do
   has_origin=0
   has_version=0
 
+  # Single grep pass reads each file once (was 4 separate greps — 808 forks → 202 forks).
   # Bash plan.sh:        pkg_name="value"  or  pkg_name=value  (with or without quotes)
   # PowerShell plan.ps1: $pkg_name="value" or  $pkg_name = "value" (spaces around =)
-  grep -qE '^(\$)?pkg_name\s*=\s*"?[^"[:space:]]+"?'    "${plan_file}" 2>/dev/null && has_name=1    || true
-  grep -qE '^(\$)?pkg_origin\s*=\s*"?[^"[:space:]]+"?'  "${plan_file}" 2>/dev/null && has_origin=1  || true
-  grep -qE '^(\$)?pkg_version\s*=\s*"?[^"[:space:]]+"?' "${plan_file}" 2>/dev/null && has_version=1 || true
-  grep -qE '^pkg_version\(\)'                            "${plan_file}" 2>/dev/null && has_version=1 || true
+  matched="$(grep -E '^(\$)?(pkg_name|pkg_origin|pkg_version)\s*=\s*"?[^"[:space:]]+"?|^pkg_version\(\)' \
+    "${plan_file}" 2>/dev/null || true)"
+
+  # Pure-bash glob checks — no subprocess forks
+  [[ "$matched" == *"pkg_name"*    ]] && has_name=1
+  [[ "$matched" == *"pkg_origin"*  ]] && has_origin=1
+  [[ "$matched" == *"pkg_version"* ]] && has_version=1
 
   if [[ ${has_name} -eq 1 && ${has_origin} -eq 1 && ${has_version} -eq 1 ]]; then
     echo "  ✓  ${rel}"
