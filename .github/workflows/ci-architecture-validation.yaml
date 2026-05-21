@@ -1,0 +1,27 @@
+# Validates that every file path referenced in docs/architecture.md exists in
+# the repository. Triggered on pushes and PRs that touch the doc or the script.
+name: Validate Architecture Diagram
+
+on:
+  push:
+    paths:
+      - 'docs/architecture.md'
+      - 'scripts/validate-arch-diagram.sh'
+  pull_request:
+    paths:
+      - 'docs/architecture.md'
+      - 'scripts/validate-arch-diagram.sh'
+
+jobs:
+  validate-paths:
+    name: Check all diagram paths exist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Make validate script executable
+        run: chmod +x scripts/validate-arch-diagram.sh
+
+      - name: Run path validation
+        run: scripts/validate-arch-diagram.sh
