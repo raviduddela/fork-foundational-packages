@@ -8,7 +8,8 @@ organised by platform (`linux/`, `windows/`) and category (compilers, libraries,
 | Document | Purpose |
 |----------|---------|
 | [`docs/architecture.md`](docs/architecture.md) | Architecture diagram — maps conceptual nodes to real file paths |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to add packages, run local checks, and testing guidance |
+| [`docs/onboarding-walk.md`](docs/onboarding-walk.md) | **Start here** — paste into Copilot Chat to get oriented; describes the Walk workflow |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to add packages, run local checks, branching strategy, and PR expectations |
 
 ## Testing and coverage
 

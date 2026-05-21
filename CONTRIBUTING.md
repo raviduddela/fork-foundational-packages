@@ -92,6 +92,73 @@ scripts without requiring changes to the scripts under test.
 
 ---
 
+## Walk Workflow
+
+This repository is developed using the **Walk methodology** — a structured, evidence-backed way of
+working with GitHub Copilot. Every meaningful change follows this loop:
+
+```
+Plan → Implement (diff-by-diff) → Verify (run checks) → PR (with evidence)
+```
+
+### Why Walk?
+
+Most AI-assisted coding fails silently — the change looks plausible but breaks something or doesn't
+fully address the goal. Walk forces you to slow down just enough to:
+
+- Write the plan before touching a file
+- Review each diff before accepting it
+- Capture evidence (command output, test results) before opening a PR
+- Keep scope small and reviewable (2–4 files per PR is the target)
+
+### Branching strategy
+
+| Branch type | Naming convention | Example |
+|-------------|------------------|---------|
+| Feature / new package | `<username>/add-<pkg>` | `rduddela/add-libpng` |
+| Fix / update | `<username>/fix-<short-description>` | `rduddela/fix-curl-version` |
+| Docs / tooling | `<username>/docs-<short-description>` | `rduddela/docs-walk-workflow` |
+| Copilot-assisted | `copilot/<short-description>` | `copilot/architecture-mapping-file-paths` |
+
+Branch off `base-2025` (the current integration branch). Never push directly to `main`.
+
+### PR expectations
+
+Every PR must include:
+
+1. **Plan** — what you intended to change and why (paste into the PR description, or link to a
+   `plan.md` in your session state)
+2. **File list** — which files changed and the reason for each
+3. **Evidence** — output of `bash scripts/validate-arch-diagram.sh` and/or
+   `bash scripts/check-wrapper-parity.sh` (copy-paste the terminal output)
+4. **Rollback** — one sentence on how to undo the change if it causes a regression
+
+Keep PRs to ≤ 4 files where possible. If a change touches more, split it.
+
+### How to use Copilot in this track
+
+Use the `[[PLAN]]` prefix to enter plan mode before writing any code:
+
+```
+[[PLAN]] I want to add a new package plan for libpng under linux/development/libraries/libpng/
+```
+
+Copilot will explore the repo, write a structured plan, and ask for approval before touching any
+file. Once you approve, implementation proceeds diff-by-diff.
+
+Key prompts for Walk:
+
+| Goal | Prompt pattern |
+|------|---------------|
+| Start a new change | `[[PLAN]] <goal description>` |
+| Generate diffs | *"produce diffs file-by-file"* |
+| Run verification | *"run the full test suite and capture output"* |
+| Write PR description | *"write a PR description including the plan and evidence"* |
+
+For a ready-to-paste Copilot orientation prompt, see [`docs/onboarding-walk.md`](docs/onboarding-walk.md).
+
+---
+
 ## How to add a new package plan
 
 1. Create the directory: `linux/<category>/<subcategory>/<pkg-name>/`
