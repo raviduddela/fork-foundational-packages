@@ -1,39 +1,46 @@
-# Validates that every file path referenced in docs/architecture.md exists and
-# that wrapper script copies which must be identical have not diverged.
-# Triggered on pushes and PRs that touch the doc, scripts, or any wrapper file.
+# Validates:
+#   1. Every file path in docs/architecture.md exists
+#   2. Identical wrapper script copies have not diverged
+#   3. Every plan.sh/plan.ps1 declares required metadata fields (schema contract)
+#   4. The set of linux/ pkg_names matches the golden snapshot
 name: Validate Architecture Diagram
 
 on:
   push:
     paths:
       - 'docs/architecture.md'
-      - 'scripts/validate-arch-diagram.sh'
-      - 'scripts/check-wrapper-parity.sh'
+      - 'scripts/**'
+      - '**/plan.sh'
+      - '**/plan.ps1'
       - '**/cc-wrapper.sh'
       - '**/ld-wrapper.sh'
       - '**/rustc-wrapper.sh'
   pull_request:
     paths:
       - 'docs/architecture.md'
-      - 'scripts/validate-arch-diagram.sh'
-      - 'scripts/check-wrapper-parity.sh'
+      - 'scripts/**'
+      - '**/plan.sh'
+      - '**/plan.ps1'
       - '**/cc-wrapper.sh'
       - '**/ld-wrapper.sh'
       - '**/rustc-wrapper.sh'
 
 jobs:
-  validate-paths:
-    name: Check diagram paths and wrapper parity
+  validate:
+    name: Check diagram, wrappers, and plan contracts
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Make scripts executable
-        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh
 
       - name: Run path validation
         run: scripts/validate-arch-diagram.sh
 
       - name: Run wrapper parity check
         run: scripts/check-wrapper-parity.sh
+
+      - name: Run plan schema contract tests
+        run: scripts/contract-test-plan-schema.sh

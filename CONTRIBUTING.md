@@ -72,6 +72,57 @@ on every PR that touches `docs/`, either script, or any wrapper file.
 
 ---
 
+## Contract tests
+
+The file `scripts/contract-test-plan-schema.sh` runs two contract checks:
+
+### 1. Schema contract
+
+Every `plan.sh` / `plan.ps1` must declare:
+
+| Field | Required | Example |
+|-------|----------|---------|
+| `pkg_name` | ✓ | `pkg_name="curl"` |
+| `pkg_origin` | ✓ | `pkg_origin="core"` |
+| `pkg_version` or `pkg_version()` | ✓ | `pkg_version="8.19.0"` |
+
+```bash
+bash scripts/contract-test-plan-schema.sh
+# Schema contract: all plans pass ✓
+```
+
+### 2. Golden snapshot contract
+
+`scripts/golden/plan-names.txt` contains the sorted list of all known `linux/` package names
+(190 entries). Any addition, deletion, or rename of a Linux package will cause this check to fail.
+
+### Running locally
+
+```bash
+bash scripts/contract-test-plan-schema.sh
+```
+
+### How to update the contract intentionally
+
+| Situation | Action |
+|-----------|--------|
+| You **added** a new Linux package | Run `bash scripts/contract-test-plan-schema.sh --update-golden` and commit the updated `scripts/golden/plan-names.txt` alongside your plan |
+| You **renamed** a Linux package | Same as above |
+| You **deleted** a Linux package | Same as above |
+| A plan is **missing a required field** | Fix the plan — the schema contract is not optional |
+
+After updating the golden file, re-run without `--update-golden` to confirm the check passes:
+
+```bash
+bash scripts/contract-test-plan-schema.sh
+# All contract checks passed ✓
+```
+
+The contract test runs automatically in CI on every PR that touches `scripts/`, `plan.sh`, or
+`plan.ps1` files.
+
+---
+
 ## Backlog: proposed lightweight test layer
 
 Because `plan.sh` files are shell scripts, the natural fit for future repo-level testing is
