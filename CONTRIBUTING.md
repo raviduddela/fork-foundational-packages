@@ -7,6 +7,68 @@ Each plan describes how to build one upstream open-source package as a reproduci
 
 ---
 
+## Observability
+
+### Instrumentation point: CI check health and timing
+
+This repo has no running service, so the meaningful "system behavior" to observe is the
+**validation pipeline itself** — how long each check takes and whether it passes.
+
+`scripts/ci-observe.sh` wraps all three validation scripts and emits:
+
+1. **JSON log lines** (NDJSON / JSON Lines) to stdout — one object per check, machine-readable
+2. **GitHub Actions Step Summary** (Markdown table) when `$GITHUB_STEP_SUMMARY` is set
+
+#### JSON log format
+
+```
+{"timestamp":"<ISO8601>","check":"<name>","status":"pass|fail",
+ "duration_ms":<int>,"items_checked":<int>,"detail":"<last ✓ line>"}
+```
+
+Example output from a local run:
+
+```json
+{"timestamp":"2026-05-21T18:31:48Z","check":"arch-paths","status":"pass","duration_ms":59,"items_checked":10,"detail":"All 10 paths verified ✓"}
+{"timestamp":"2026-05-21T18:31:48Z","check":"wrapper-parity","status":"pass","duration_ms":159,"items_checked":7,"detail":"All wrapper parity checks passed ✓"}
+{"timestamp":"2026-05-21T18:31:50Z","check":"plan-schema","status":"pass","duration_ms":1720,"items_checked":190,"detail":"All contract checks passed ✓"}
+```
+
+#### Where to view the output
+
+| Environment | Location | How |
+|---|---|---|
+| Locally | Terminal stdout | `bash scripts/ci-observe.sh` |
+| JSON only (no human output) | stdout | `bash scripts/ci-observe.sh --json` |
+| GitHub Actions | **Summary** tab of the workflow run | Open the `validate` job → click "Summary" |
+| Log aggregator | Ingest job stdout | Filter on `check=` field; alert on `status=fail` |
+
+#### Running locally
+
+```bash
+# Full output (human-readable to stderr, JSON to stdout)
+bash scripts/ci-observe.sh
+
+# JSON lines only — pipe to jq for pretty-print
+bash scripts/ci-observe.sh --json | jq .
+
+# Save JSON log for later analysis
+bash scripts/ci-observe.sh --json > ci-results.ndjson 2>/dev/null
+```
+
+#### Adding new checks
+
+To instrument a new validation script, add a `run_check` call in `scripts/ci-observe.sh`:
+
+```bash
+run_check "<check-name>" "<items-label>" "<expected-count>" "scripts/<your-script>.sh"
+```
+
+The script must exit 0 on success and non-zero on failure. The items count is extracted
+automatically from the script's output if it matches `<N> paths|plans|wrapper|package`.
+
+---
+
 ## Dependency upgrades
 
 ### Finding: no language-level package manager
