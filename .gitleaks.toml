@@ -1,0 +1,36 @@
+# .gitleaks.toml — Gitleaks secret scanning configuration
+# Docs: https://github.com/gitleaks/gitleaks#configuration
+#
+# Run locally:   gitleaks detect --source .
+# Run on history: gitleaks detect --source . (scans git log by default)
+
+title = "foundational-packages gitleaks config"
+
+[extend]
+# Extend the default ruleset shipped with gitleaks
+useDefault = true
+
+# ─── False-positive allowlist ────────────────────────────────────────────────
+#
+# Gitleaks may flag the patterns below from the default ruleset.
+# Each entry documents *why* the match is a known-safe false positive.
+
+[[allowlists]]
+description = "Build-time @token@ placeholders in wrapper scripts"
+# cc-wrapper.sh, ld-wrapper.sh, rustc-wrapper.sh use @program@, @env_prefix@ etc.
+# These are Habitat build-time substitution tokens, not secrets.
+regexes = ['''@[a-z_]+@''']
+paths = ['''.*-wrapper\.sh$''']
+
+[[allowlists]]
+description = "HAB_AUTH_TOKEN and HAB_PUBLIC_BLDR_PAT are GitHub Actions secret references"
+# These appear as ${{ secrets.HAB_PUBLIC_BLDR_PAT }} — they reference the GitHub
+# Actions secrets store and never contain actual secret values in source.
+regexes = ['''\$\{\{\s*secrets\.[A-Z_]+\s*\}\}''']
+
+[[allowlists]]
+description = "pkg_name / pkg_version string literals in plan.sh files"
+# plan.sh files set pkg_name=\"curl\", pkg_version=\"8.7.1\" etc.
+# These are package metadata strings, not credentials.
+regexes = ['''pkg_(name|version|origin|source|shasum)="[^"]+"''']
+paths = ['''.*plan\.(sh|ps1)$''']
