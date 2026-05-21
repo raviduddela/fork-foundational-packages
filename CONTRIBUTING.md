@@ -69,6 +69,73 @@ automatically from the script's output if it matches `<N> paths|plans|wrapper|pa
 
 ---
 
+## Soft coverage gating
+
+### What it is
+
+`scripts/ci-soft-gate.sh` is a **non-blocking** advisory CI job that computes four coverage
+proxy metrics (no traditional test coverage tool is available in this repo):
+
+| Metric | Threshold | What it measures |
+|--------|-----------|-----------------|
+| Architecture path coverage | 100% | All `path:` tokens in `docs/architecture.md` resolve to real files |
+| Wrapper script parity | 100% | All 7 known identical wrapper copies remain byte-for-byte equal |
+| Plan metadata schema | 100% | Every `plan.sh`/`plan.ps1` declares `pkg_name`, `pkg_origin`, `pkg_version` |
+| Plan count drift (linux) | ±5% | Current linux plan count is within 5% of the golden snapshot baseline |
+
+### Non-blocking design
+
+The `advisory` job in `ci-architecture-validation.yaml` uses two GitHub Actions mechanisms
+to guarantee it never blocks a merge:
+
+```yaml
+continue-on-error: true   # job outcome reported as neutral even if exit non-zero
+if: always()              # job runs regardless of whether `validate` passed or failed
+```
+
+This means:
+- A warning in the soft gate shows as ⚠️ in the Actions UI, not ❌
+- Branch protection rules should require `validate` — **not** `advisory`
+- The `advisory` job is visible in the "Summary" tab of every PR run
+
+### Running locally
+
+```bash
+# Full report (human-readable to stderr, JSON metric to stdout)
+bash scripts/ci-soft-gate.sh
+
+# Simulate the GitHub Step Summary
+GITHUB_STEP_SUMMARY=/tmp/summary.md bash scripts/ci-soft-gate.sh
+cat /tmp/summary.md
+```
+
+### Local evidence (current state — all healthy)
+
+```
+  ✅  Architecture path coverage 100% (10/10)
+  ✅  Wrapper parity coverage 100% (7/7 pairs)
+  ✅  Plan schema coverage 100% (214/214 plans)
+  ✅  Plan count drift 3% within ±5% threshold (linux: 197 vs golden: 190)
+
+Soft gate: all metrics healthy ✅ (non-blocking)
+```
+
+JSON metric line emitted to stdout:
+
+```json
+{"timestamp":"2026-05-21T18:41:21Z","check":"soft-gate","status":"pass","path_pct":100,"wrapper_pct":100,"schema_pct":100,"plan_drift_pct":3,"warnings":0}
+```
+
+### Promoting to a hard gate
+
+To make the soft gate block merges (e.g., to enforce 100% plan schema on every PR):
+
+1. Remove `continue-on-error: true` from the `advisory` job
+2. Add `advisory` to your branch protection required status checks
+3. Update this section to reflect the new policy
+
+---
+
 ## Dependency upgrades
 
 ### Finding: no language-level package manager
