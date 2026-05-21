@@ -1,5 +1,6 @@
-# Validates that every file path referenced in docs/architecture.md exists in
-# the repository. Triggered on pushes and PRs that touch the doc or the script.
+# Validates that every file path referenced in docs/architecture.md exists and
+# that wrapper script copies which must be identical have not diverged.
+# Triggered on pushes and PRs that touch the doc, scripts, or any wrapper file.
 name: Validate Architecture Diagram
 
 on:
@@ -7,21 +8,32 @@ on:
     paths:
       - 'docs/architecture.md'
       - 'scripts/validate-arch-diagram.sh'
+      - 'scripts/check-wrapper-parity.sh'
+      - '**/cc-wrapper.sh'
+      - '**/ld-wrapper.sh'
+      - '**/rustc-wrapper.sh'
   pull_request:
     paths:
       - 'docs/architecture.md'
       - 'scripts/validate-arch-diagram.sh'
+      - 'scripts/check-wrapper-parity.sh'
+      - '**/cc-wrapper.sh'
+      - '**/ld-wrapper.sh'
+      - '**/rustc-wrapper.sh'
 
 jobs:
   validate-paths:
-    name: Check all diagram paths exist
+    name: Check diagram paths and wrapper parity
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Make validate script executable
-        run: chmod +x scripts/validate-arch-diagram.sh
+      - name: Make scripts executable
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh
 
       - name: Run path validation
         run: scripts/validate-arch-diagram.sh
+
+      - name: Run wrapper parity check
+        run: scripts/check-wrapper-parity.sh
