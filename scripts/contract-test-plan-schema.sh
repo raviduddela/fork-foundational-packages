@@ -10,8 +10,18 @@
 # scripts/golden/plan-names.txt. If the snapshot is present, this script also
 # asserts that the current set of pkg_names matches it exactly.
 #
-# Exit 0  → all contracts satisfied
-# Exit 1  → one or more violations
+# Exit 0  → all contracts satisfied (strict mode)
+# Exit 0  → always (warn-only: CONTRACT_WARN_ONLY=1)
+# Exit 1  → one or more violations (strict mode only)
+#
+# Feature flag: CONTRACT_WARN_ONLY
+#   Default:  0  (strict -- exits 1 on any violation)
+#   Advisory: 1  (prints warnings but always exits 0)
+#   Use during schema migrations or contributor onboarding.
+#   Rollback: unset CONTRACT_WARN_ONLY (or set to 0)
+#
+# Telemetry: set EMIT_LOG=1 to emit a JSON line on exit including flag state.
+#   {timestamp, check, status, duration_ms, items_checked, detail, warn_only}
 #
 # To update the golden snapshot intentionally:
 #   bash scripts/contract-test-plan-schema.sh --update-golden
@@ -29,6 +39,39 @@ if [[ "${1:-}" == "--update-golden" ]]; then
 fi
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+# --- Feature flag -----------------------------------------------------------
+# CONTRACT_WARN_ONLY=1  advisory mode: always exits 0, violations are warnings.
+# CONTRACT_WARN_ONLY=0  strict mode (default): exits 1 on any violation.
+CONTRACT_WARN_ONLY="${CONTRACT_WARN_ONLY:-0}"
+
+# --- Structured logging helpers (activated by EMIT_LOG=1) -------------------
+_T0=0
+if [[ -n "${EMIT_LOG:-}" ]]; then
+  now_iso() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+  now_ms() {
+    date +%s%3N 2>/dev/null | grep -qE '^[0-9]{13}$' && date +%s%3N && return
+    python3 -c "import time; print(int(time.time()*1000))" 2>/dev/null && return
+    echo $(( $(date +%s) * 1000 ))
+  }
+  emit_log() {
+    local status="$1" items="$2" detail="$3"
+    local warn_only
+    warn_only="$( [[ "$CONTRACT_WARN_ONLY" == "1" ]] && echo "true" || echo "false" )"
+    printf '{"timestamp":"%s","check":"contract-test-plan-schema","status":"%s","duration_ms":%d,"items_checked":%d,"detail":"%s","warn_only":%s}\n' \
+      "$(now_iso)" "$status" "$(( $(now_ms) - _T0 ))" "$items" "$detail" "$warn_only"
+  }
+  _T0=$(now_ms)
+  # SC2154: _ec/_dur/_t1 assigned inside trap body; ShellCheck cannot see inside single-quoted strings.
+  # shellcheck disable=SC2154
+  trap '_ec=$?; _t1=$(now_ms); _dur=$(( _t1 - _T0 ))
+    if [[ $_ec -eq 0 ]]; then
+      emit_log "pass" "${_ITEMS_CHECKED:-0}" "All checks passed"
+    else
+      emit_log "fail" "${_ITEMS_CHECKED:-0}" "${TOTAL_FAILURES:-?} check(s) failed"
+    fi' EXIT
+fi
+# ----------------------------------------------------------------------------
 
 # ─── Schema contract ────────────────────────────────────────────────────────
 
@@ -125,8 +168,15 @@ fi
 
 echo ""
 TOTAL_FAILURES=$((SCHEMA_FAILURES + GOLDEN_FAILURES))
+# Export counters for EMIT_LOG EXIT trap
+_ITEMS_CHECKED=$(( SCHEMA_FAILURES + GOLDEN_FAILURES ))
+export _ITEMS_CHECKED TOTAL_FAILURES
+
 if [[ ${TOTAL_FAILURES} -eq 0 ]]; then
   echo "All contract checks passed ✓"
+  exit 0
+elif [[ "$CONTRACT_WARN_ONLY" == "1" ]]; then
+  echo "WARN: ${TOTAL_FAILURES} contract check(s) failed (CONTRACT_WARN_ONLY=1 -- advisory, exit 0)" >&2
   exit 0
 else
   die "${TOTAL_FAILURES} contract check(s) failed"

@@ -273,6 +273,96 @@ Remove this flag (and always exit non-zero on warnings) when:
 
 ---
 
+## Flag lifecycle: `CONTRACT_WARN_ONLY`
+
+This flag controls whether `scripts/contract-test-plan-schema.sh` exits non-zero on
+contract violations. Set it to `1` during schema migrations or contributor onboarding
+to report violations without blocking CI or PRs.
+
+| Property | Value |
+|----------|-------|
+| **Name** | `CONTRACT_WARN_ONLY` |
+| **Type** | Environment variable (`0` or `1`) |
+| **Default** | `0` -- strict, exits 1 on any violation |
+| **Created** | 2026-05-22 |
+| **Scope** | `scripts/contract-test-plan-schema.sh` only |
+| **Telemetry** | `EMIT_LOG=1` emits JSON with `warn_only` field |
+
+### States
+
+**OFF (default -- strict):**
+```bash
+bash scripts/contract-test-plan-schema.sh        # CONTRACT_WARN_ONLY defaults to 0
+# or
+CONTRACT_WARN_ONLY=0 bash scripts/contract-test-plan-schema.sh
+```
+- Violations printed with `x` prefix to stderr
+- Script exits 1 -- PR/CI blocked
+- Use in production CI and pre-merge checks
+
+**ON (advisory -- warn-only):**
+```bash
+CONTRACT_WARN_ONLY=1 bash scripts/contract-test-plan-schema.sh
+```
+- Same checks run, same output printed
+- `WARN: N contract check(s) failed (CONTRACT_WARN_ONLY=1 -- advisory, exit 0)` on stderr
+- Always exits 0 -- merge is never blocked
+- Use during schema migrations or when adding new required fields to existing plans
+
+### Telemetry (EMIT_LOG=1)
+
+```bash
+EMIT_LOG=1 bash scripts/contract-test-plan-schema.sh
+# emits to stdout:
+{"timestamp":"2026-05-22T14:30:00Z","check":"contract-test-plan-schema","status":"pass","duration_ms":123,"items_checked":0,"detail":"All checks passed","warn_only":false}
+```
+
+The `warn_only` field (`true`/`false`) lets dashboards distinguish advisory from
+strict runs without parsing prose output.
+
+### Local validation evidence
+
+```
+# OFF mode (strict, clean repo):
+=== plan.sh schema contract ===
+  check   linux/tools/foo/plan.sh
+Schema contract: all plans pass check
+All contract checks passed check
+exit=0  check does not block
+
+# OFF mode (strict, violation injected):
+  x  linux/tools/bad/plan.sh
+       missing: pkg_origin
+Schema contract: 1 violation(s)
+ERROR: 1 contract check(s) failed
+exit=1  check correctly blocks
+
+# ON mode (advisory, same violation):
+  x  linux/tools/bad/plan.sh
+       missing: pkg_origin
+Schema contract: 1 violation(s)
+WARN: 1 contract check(s) failed (CONTRACT_WARN_ONLY=1 -- advisory, exit 0)
+exit=0  check does not block (advisory)
+```
+
+### Rollback
+
+```bash
+unset CONTRACT_WARN_ONLY          # revert to strict (default)
+# or
+CONTRACT_WARN_ONLY=0 bash scripts/contract-test-plan-schema.sh
+```
+
+No code changes required to roll back. The flag is opt-in; removing it from env restores strict behavior immediately.
+
+### Removal criteria
+
+Remove this flag (and remove the warn-only branch) when:
+- All plans in the repo satisfy the schema contract with no violations
+- Schema migration is complete and no onboarding use cases require advisory mode
+
+---
+
 ## Dependency upgrades
 
 ### Finding: no language-level package manager
