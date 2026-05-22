@@ -9,23 +9,10 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-PASS=0
-FAIL=0
 
-# ── Test harness ──────────────────────────────────────────────────────────────
-
-assert_eq() {
-  local description="$1" expected="$2" actual="$3"
-  if [[ "$actual" == "$expected" ]]; then
-    echo "  ✅  PASS: ${description}"
-    PASS=$(( PASS + 1 ))
-  else
-    echo "  ❌  FAIL: ${description}"
-    echo "       expected: ${expected}"
-    echo "       actual:   ${actual}"
-    FAIL=$(( FAIL + 1 ))
-  fi
-}
+# ── Shared test harness (assert_eq, assert_contains, PASS/FAIL, print_results) ─
+# shellcheck source=test-harness.sh
+source "$(dirname "$0")/test-harness.sh"
 
 # ── Load helper (override sleep to keep tests instant) ───────────────────────
 
@@ -151,8 +138,4 @@ echo ""
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 
-echo "Results: ${PASS} passed, ${FAIL} failed"
-echo ""
-if [[ $FAIL -gt 0 ]]; then
-  exit 1
-fi
+print_results
