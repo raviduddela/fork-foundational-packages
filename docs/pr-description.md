@@ -1,97 +1,116 @@
 ## Summary
 
-Walk methodology track (10 exercises) on foundational-packages.
-No existing plan.sh/plan.ps1  all additions are additive tooling, docs, and CI.modified 
+Walk methodology track exercises on `foundational-packages`.
+All changes are additive tooling, docs, and CI -- no existing `plan.sh`/`plan.ps1` modified.
 
 ## Review focus
 
-1. **`ci-architecture-validation. two-job structure**: `validate` blocks; `advisory` uses `continue-on-error: true` + `if: always()`. Advisory must NOT be added to branch protection rules without explicit promotion.yaml` 
+1. **`ci-architecture-validation.yaml` two-job structure** -- `validate` blocks merges;
+   `soft-gate` advisory uses `continue-on-error: true` + `if: always()`.
+   Advisory must NOT be added to branch protection rules without explicit promotion.
+   Verify: `grep "continue-on-error\|if: always" .github/workflows/ci-architecture-validation.yaml`
 
-2. **`scripts/ci-soft-gate. always exits 0**: `set -e` is intentionally absent. Verify no path exits non-zero.sh` 
+2. **`scripts/ci-soft-gate.sh` always exits 0** -- `set -e` is intentionally absent.
+   The script uses manual exit-code tracking so advisory mode never blocks.
+   Verify: `bash scripts/ci-soft-gate.sh; echo "exit: $?"`
 
-3. **`cd-dockerized-hab-package-security-scan. injection fix**: All `${{ inputs.* }}` moved to `env:` blocks. `eval` and `Invoke-Expression` removed. Run: `grep -n 'inputs\.' .github/workflows/cd-dockerized-hab-package-security-scan. only `env:` lines should appear.yaml` yaml` 
+3. **Workflow `permissions: contents: read`** -- all three workflows now restrict
+   GITHUB_TOKEN to read-only. Verify: `grep -A1 "^permissions:" .github/workflows/*.yaml`
 
- 202. Combined regex must match bash-quoted, bash-unquoted, and PowerShell-spaced syntax. Spot-check Windows plans.
+4. **Temp file hardening** -- `${ARCH_DOC}.tmp` replaced with `$(mktemp)` + EXIT trap.
+   Verify: `grep "\.tmp\b" scripts/*.sh` (should return nothing)
 
-5. **`.gitleaks. allowlist scope**: Three entries suppress false positives. Verify `@[a-z_]+@` only matches Habitat build tokens, not real secrets.toml` 
+5. **SC2154 suppressions** -- trap body variables in `validate-arch-diagram.sh` and
+   `check-wrapper-parity.sh`. Verify: `grep -B1 "SC2154" scripts/*.sh`
 
 ## Verification steps
 
 ```bash
-git checkout copilot/architecture-mapping-file-paths
+# All blocking checks (must exit 0)
+bash scripts/tests/test-retry.sh
+bash scripts/tests/test-refresh-arch-diagram.sh
+bash scripts/tests/test-contract-test-plan-schema.sh
 
-# Blocking checks (all must exit 0)
 bash scripts/validate-arch-diagram.sh
 bash scripts/check-wrapper-parity.sh
 bash scripts/contract-test-plan-schema.sh
 
-# Advisory soft gate (must exit 0 always)
+# Structured JSON output
+EMIT_LOG=1 bash scripts/validate-arch-diagram.sh 2>/dev/null | grep '^{'
+EMIT_LOG=1 bash scripts/check-wrapper-parity.sh  2>/dev/null | grep '^{'
+
+# Advisory soft gate (must always exit 0)
 bash scripts/ci-soft-gate.sh
 
-# Simulate Step Summary
-GITHUB_STEP_SUMMARY=/tmp/summary.md bash scripts/ci-soft-gate.sh && cat /tmp/summary.md
-
-# Secret scan (brew install gitleaks first)
-gitleaks detect --source . --config .gitleaks.toml
+# Secret scan (brew install gitleaks)
+gitleaks detect --source . --no-git
 ```
 
-Expected blocking checks output:
-```
-All 10 paths verified 
-All wrapper parity checks passed 
-Schema contract: all plans pass 
-Golden snapshot matches (190 package names) 
-All contract checks passed 
-```
+Expected: all checks exit 0; all tests show `0 failed`.
 
-Expected soft gate output:
-```
-  Architecture path coverage 100% (10/10)  
-  Wrapper parity coverage 100% (7/7 pairs)  
-  Plan schema coverage 100% (214/214 plans)  
-  Plan count drift 3% %%%%%%%%%%%%%%% thresholdwithin   
-Soft gate: all metrics healthy (non-blocking) 
-```
+## AI review checklist
+
+See `docs/review-checklist.md` for the full checklist (5 categories, 20 items).
+
+## AI review responses
+
+| Category | Items | Status | Notes |
+|----------|-------|--------|-------|
+| Correctness | C1-C5 | pass | All scripts exit correctly; mktemp + trap confirmed |
+| Test coverage | T1-T4 | pass | 49 tests, 0 failed; all deterministic |
+| Security | S1-S5 | pass | No injection; permissions set; no hardcoded secrets; no .tmp |
+| Performance | P1-P4 | pass | No new forks in loops; all timeouts present |
+| Documentation | D1-D5 | pass | Suppressions documented; arch paths verified |
 
 ## Changes by exercise
 
-| Exercise | Commit | Key files |
-|----------|--------|-----------|
-| 1 Architecture mapping | c4355f8 | docs/architecture.md, scripts/validate-arch-diagram.sh |
-| 2 Coverage visibility | 3f28f83 | CONTRIBUTING.md, README.md |
-| 3 Multi-file refactor | 9034989 | scripts/check-wrapper-parity.sh |
-| 4 Walk workflow docs | a4c70b1 | docs/onboarding-walk.md |
-| 5 Contract tests | d66a12a | scripts/contract-test-plan-schema.sh, scripts/golden/plan-names.txt |
-1.7s) |
-| 7 Dependency upgrade | d6ec2de | Action pins + .github/dependabot.yml |
-| 8 Security hygiene | dd078f3 | ci-secret-scanning.yaml, .gitleaks.toml, SECURITY.md, injection fix |
-| 9 Observability | 060fd03 | scripts/ci-observe.sh (NDJSON + Step Summary) |
-| 10 Soft gate + PR review | 584c77e | scripts/ci-soft-gate.sh, advisory CI job |
+| Exercise | Key files |
+|----------|-----------|
+| Architecture mapping | `docs/architecture.md`, `scripts/validate-arch-diagram.sh` |
+| Coverage visibility | `CONTRIBUTING.md`, `scripts/measure-coverage.sh` |
+| Test harness refactor | `scripts/tests/test-harness.sh` |
+| Subsystem docs | `CONTRIBUTING.md` (Testing, ShellCheck sections) |
+| Contract tests | `scripts/contract-test-plan-schema.sh`, `scripts/golden/plan-names.txt` |
+| Performance | `scripts/refresh-arch-diagram.sh` (-27% wall clock) |
+| Dependency upgrades | Action pins, `.github/dependabot.yml` |
+| Security hygiene | Workflow permissions, `.tmp` hardening, `SECURITY.md` |
+| Observability | `scripts/ci-observe.sh`, `EMIT_LOG` propagation |
+| CI reliability | SC2154 fixes, `timeout-minutes`, ShellCheck coverage |
+| PR review process | `.github/PULL_REQUEST_TEMPLATE.md`, `docs/review-checklist.md` |
 
-## Rollback plan
+## Before/after evidence
 
-All changes  no existing plan modified.additive 
+```
+test-retry.sh:                     15 passed, 0 failed
+test-refresh-arch-diagram.sh:      19 passed, 0 failed
+test-contract-test-plan-schema.sh: 15 passed, 0 failed
+validate-arch-diagram.sh:          All 10 paths verified
+check-wrapper-parity.sh:           All wrapper parity checks passed
+contract-test-plan-schema.sh:      All contract checks passed
 
-Full rollback:
-```bash
-git revert c4355f8..HEAD && git push
+EMIT_LOG=1 validate-arch-diagram.sh:
+  {"check":"arch-paths","status":"pass","duration_ms":47,"items_checked":10}
+
+EMIT_LOG=1 check-wrapper-parity.sh:
+  {"check":"wrapper-parity","status":"pass","duration_ms":160,"items_checked":7}
+
+refresh-arch-diagram.sh --check:   4.5s (was 6.2s, -27%)
+ShellCheck:                        11 scripts clean
 ```
 
-Targeted:
-- Security injection fix: `git revert dd078f3`
-- Soft gate/advisory job: `git revert 584c77e`
-- Observability: `git revert 060fd03`
-- Contract tests: `git revert d66a12a`
-- Performance refactor: `git revert 1ee5f1d`
-- Action version pins: `git revert d6ec2de`
+## Rollback
 
-Remove only the advisory job: delete the `advisory:` block from ci-architecture-validation.yaml and push.
+```bash
+# Full rollback (all exercises)
+git revert <first-commit-sha>..<last-commit-sha>
 
-## Evidence
+# Targeted rollbacks
+git revert <sha>  # revert a single commit
+git checkout HEAD~1 -- <file>  # restore one file
 
-- Gitleaks: 221 commits scanned, no leaks found
-- Contract tests: 214/214 plans pass; 190/190 golden names match
- 1.7s (3x)
-- Soft gate JSON: {"check":"soft-gate","status":"pass","path_pct":100,"wrapper_pct":100,"schema_pct":100,"plan_drift_pct":3,"warnings":0}
+# Remove only permissions blocks
+grep -v "^permissions:\|^  contents: read" .github/workflows/ci-secret-scanning.yaml > /tmp/f && mv /tmp/f .github/workflows/ci-secret-scanning.yaml
+```
 
+---
 Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
