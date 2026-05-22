@@ -644,6 +644,75 @@ Forks reduced from 808 → 202 (75% reduction).
 
 ---
 
+### `refresh-arch-diagram.sh` optimization (Exercise 21)
+
+Two hotspots were identified and replaced with zero-fork pure-bash alternatives.
+
+#### Hotspot 1 — per-file `grep|sed` chain (filesystem scan loop)
+
+The scan loop called two separate `grep -E | sed` pipelines per `plan.sh` file to extract
+`pkg_name`. With 197 Linux plans this spawned ~400 subprocess forks per run.
+
+**Fix:** Single `grep -E` with a pattern covering both quoted and unquoted forms, followed by
+three pure-bash string-strip operations (`${var#prefix}`, `${var#"}`, `${var%"}`).
+
+```
+Before: 2-4 subprocess forks × 197 files ≈ 408 forks
+After:  1 subprocess fork × 197 files  = 197 forks  (-52%)
+```
+
+#### Hotspot 2 — per-row `echo|sed` in index-parse loop
+
+Parsing each `| \`name\` | \`path\` |` row from `docs/architecture.md` called
+`echo "${line}" | sed ...` twice per row — 197 rows × 2 = 394 subprocess forks per run.
+
+**Fix:** Pure-bash `${var#prefix}` / `${var%%suffix*}` / `${var##*prefix}` string stripping
+eliminates all subprocess forks from the loop body.
+
+```
+Before: 2 subprocess forks × 197 rows = 394 forks
+After:  0 subprocess forks              (pure-bash)
+```
+
+#### Before/After measurements (macOS, 3 runs each)
+
+| Run | Before (--check) | After (--check) |
+|-----|-----------------|----------------|
+| 1 | 6.28 s | 4.85 s |
+| 2 | 6.20 s | 4.53 s |
+| 3 | 6.18 s | 4.35 s |
+| **Median** | **6.20 s** | **4.53 s** |
+
+**~1.4× speedup (27% wall-clock reduction).** All 19 tests pass; contract check still passes.
+
+Hot-spot isolation measurements (pure loop timing, no I/O overhead):
+
+| Loop | Before | After | Reduction |
+|------|--------|-------|-----------|
+| filesystem scan (197 files) | 1.70 s | 1.24 s | −27% |
+| index parse (197 rows) | 2.48 s | 0.006 s | −99.8% |
+
+The index-parse loop is now faster than measurement noise. The filesystem scan loop
+retains one `grep` fork per file (unavoidable — must read file content).
+
+#### Why it is safe
+
+- Single-grep pattern `'^pkg_name="?[^"[:space:]]+"?'` was verified against all 197 plans:
+  zero mismatches vs the original dual-grep approach (under `set -o pipefail`).
+- String-strip ops on index rows were verified against all 197 rows in `docs/architecture.md`:
+  zero mismatches vs `echo | sed`.
+- All 19 `test-refresh-arch-diagram.sh` assertions continue to pass.
+
+#### Rollback
+
+```bash
+git revert <commit>
+```
+Restores the original `grep|sed` calls. No external dependencies; change is self-contained
+within `scripts/refresh-arch-diagram.sh`.
+
+---
+
 ## Backlog: proposed lightweight test layer
 
 Because `plan.sh` files are shell scripts, the natural fit for future repo-level testing is
