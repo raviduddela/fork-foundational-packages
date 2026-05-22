@@ -318,6 +318,7 @@ Tests use a shared harness (`scripts/tests/test-harness.sh`) — no external fra
 | `scripts/tests/test-harness.sh` | (shared) | `assert_eq`, `assert_contains`, `PASS/FAIL` counters, `print_results` |
 | `scripts/tests/test-retry.sh` | 6 / 15 assertions | `scripts/retry.sh` — success, transient recovery, exhaustion, backoff cap |
 | `scripts/tests/test-refresh-arch-diagram.sh` | 10 / 19 assertions | `scripts/refresh-arch-diagram.sh` — all modes, drift detection, edge cases |
+| `scripts/tests/test-contract-test-plan-schema.sh` | 8 / 15 assertions | `scripts/contract-test-plan-schema.sh` — schema, golden snapshot, unquoted pkg_name fix |
 
 ### Running locally
 
@@ -384,7 +385,8 @@ shellcheck --severity=warning --rcfile=scripts/.shellcheckrc \
   scripts/measure-coverage.sh \
   scripts/tests/test-harness.sh \
   scripts/tests/test-retry.sh \
-  scripts/tests/test-refresh-arch-diagram.sh
+  scripts/tests/test-refresh-arch-diagram.sh \
+  scripts/tests/test-contract-test-plan-schema.sh
 ```
 
 ### ShellCheck suppressions
@@ -540,15 +542,45 @@ Every `plan.sh` / `plan.ps1` must declare:
 | `pkg_origin` | ✓ | `pkg_origin="core"` |
 | `pkg_version` or `pkg_version()` | ✓ | `pkg_version="8.19.0"` |
 
-```bash
-bash scripts/contract-test-plan-schema.sh
-# Schema contract: all plans pass ✓
-```
+Edge cases handled by the schema regex:
+- `pkg_name=""` (empty quoted value) → **rejected** — regex requires ≥1 non-quote, non-space character
+- `pkg_version() {` (dynamic version function) → **accepted** — alternate branch in regex
+- PowerShell `$pkg_name="value"` and `$pkg_name = "value"` → **accepted** — `(\$)?` prefix and `\s*=\s*` allow optional `$` and surrounding spaces
 
 ### 2. Golden snapshot contract
 
 `scripts/golden/plan-names.txt` contains the sorted list of all known `linux/` package names
-(190 entries). Any addition, deletion, or rename of a Linux package will cause this check to fail.
+(197 entries). Any addition, deletion, or rename of a Linux package will cause this check to fail.
+
+**Both `pkg_name="quoted"` and `pkg_name=unquoted` forms are captured.** The grep uses
+`-E '^pkg_name="?[^"[:space:]]+"?'` followed by `sed 's/^pkg_name=//;s/^"//;s/"$//'`
+to normalise both forms to bare package names before comparing against the golden file.
+
+> **Previous limitation (fixed in this PR):** The original grep `'^pkg_name="[^"]*"'` only
+> matched the quoted form, silently excluding 7 packages with unquoted `pkg_name` syntax
+> (`musl`, `node`, `pkg-config`, `protobuf-cpp`, `protobuf-rust`, `python`, `raml2html`)
+> from drift detection. The golden file has been updated from 190 → 197 entries.
+
+### Contract test suite
+
+`scripts/tests/test-contract-test-plan-schema.sh` exercises the boundary in isolation
+using sandbox fixtures (no writes to the real repo):
+
+| Test | Boundary | Rationale |
+|------|----------|-----------|
+| 1 | Valid plans → exit 0 | Baseline happy path |
+| 2 | Missing `pkg_origin` → exit 1 + named error | Schema rejects incomplete plans |
+| 3 | `pkg_name=""` (empty value) → exit 1 | Empty string must not satisfy the contract |
+| 4 | Unquoted `pkg_name=bar` in golden snapshot | Core fix — both syntax forms captured |
+| 5 | New package added (golden drift) → exit 1 | Drift detection works for additions |
+| 6 | Package removed (golden drift) → exit 1 | Drift detection works for removals |
+| 7 | Windows plans excluded from golden | Linux-only golden file not polluted |
+| 8 | `pkg_version()` function form → exit 0 | Dynamic version function accepted |
+
+```bash
+bash scripts/tests/test-contract-test-plan-schema.sh
+# Results: 15 passed, 0 failed
+```
 
 ### Running locally
 
@@ -564,6 +596,7 @@ bash scripts/contract-test-plan-schema.sh
 | You **renamed** a Linux package | Same as above |
 | You **deleted** a Linux package | Same as above |
 | A plan is **missing a required field** | Fix the plan — the schema contract is not optional |
+| You used **unquoted `pkg_name=value`** syntax | Both forms are now captured; `--update-golden` handles it automatically |
 
 After updating the golden file, re-run without `--update-golden` to confirm the check passes:
 

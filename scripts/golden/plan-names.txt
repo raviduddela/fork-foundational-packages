@@ -139,6 +139,7 @@ mg
 mpfr
 mpfr-stage0
 mpfr-stage1
+musl
 native-busybox-static
 native-cross-binutils
 native-cross-gcc
@@ -153,6 +154,7 @@ native-rust
 ncurses
 ncurses-stage1
 nghttp2
+node
 openssh
 openssl
 openssl-stage1
@@ -160,8 +162,13 @@ parallel
 patch
 pcre2
 perl
+pkg-config
 procps-ng
 protobuf
+protobuf-cpp
+protobuf-rust
+python
+raml2html
 readline
 readline-stage1
 rust
