@@ -7,7 +7,59 @@ Each plan describes how to build one upstream open-source package as a reproduci
 
 ---
 
-## Observability
+## Architecture diagram refresh
+
+`docs/architecture.md` contains two hand-curated Mermaid diagrams (dependency-flow and data-flow)
+plus a `<!-- BEGIN AUTO-GENERATED PACKAGE INDEX -->` section managed by `scripts/refresh-arch-diagram.sh`.
+
+### Keeping the index current
+
+Run after adding or removing packages from `linux/`:
+
+```bash
+# Check for drift (exit 1 if any packages are unindexed or removed)
+bash scripts/refresh-arch-diagram.sh --check
+
+# Regenerate the auto-generated index section
+bash scripts/refresh-arch-diagram.sh --update
+
+# Print a change summary without modifying any file
+bash scripts/refresh-arch-diagram.sh --summary-only
+```
+
+The script scans all `linux/**/plan.sh` files, extracts `pkg_name` (handles both
+`pkg_name="foo"` and `pkg_name=foo` forms), and compares against the managed section.
+
+### Change summary format
+
+```
+ADDED   <pkg_name>                    <path>
+REMOVED <pkg_name>                    <path>
+TOTAL   N repo packages / N indexed / N added / N removed
+```
+
+This is emitted in all modes and written to the GitHub Actions Step Summary by the
+`arch-drift` advisory CI job.
+
+### CI integration
+
+The `arch-drift` job in `.github/workflows/ci-architecture-validation.yaml` runs
+`--check` mode on every push/PR and writes the change summary to the Step Summary tab.
+It is `continue-on-error: true` — it never blocks merges, only surfaces drift.
+
+### Rollback
+
+To remove the auto-generated section entirely:
+1. Delete the lines between `<!-- BEGIN AUTO-GENERATED PACKAGE INDEX -->` and
+   `<!-- END AUTO-GENERATED PACKAGE INDEX -->` (inclusive) in `docs/architecture.md`
+2. Delete `scripts/refresh-arch-diagram.sh` and `scripts/tests/test-refresh-arch-diagram.sh`
+3. Remove the `arch-drift` job from `.github/workflows/ci-architecture-validation.yaml`
+
+The curated Mermaid diagrams and `validate-arch-diagram.sh` are unaffected.
+
+---
+
+
 
 ### Instrumentation point: CI check health and timing
 
