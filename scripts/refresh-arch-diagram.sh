@@ -42,6 +42,15 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ARCH_DOC="${REPO_ROOT}/docs/architecture.md"
 LINUX_DIR="${REPO_ROOT}/linux"
 
+# Optional line-coverage instrumentation activated by measure-coverage.sh.
+# Normal operation: COVERAGE_LOG is unset; trap is a no-op install.
+# Coverage mode: COVERAGE_LOG=<file> → each executed line number is appended.
+# shellcheck disable=SC2064
+if [[ -n "${COVERAGE_LOG:-}" ]]; then
+  set -T  # propagate DEBUG trap into function bodies (bash functrace)
+  trap "echo \${LINENO} >> \"${COVERAGE_LOG}\"" DEBUG
+fi
+
 MODE="check"
 if [[ "${1:-}" == "--update" ]]; then
   MODE="update"
