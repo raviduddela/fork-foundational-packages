@@ -61,7 +61,8 @@ jobs:
           for f in validate-arch-diagram.sh check-wrapper-parity.sh \
                    contract-test-plan-schema.sh ci-observe.sh ci-soft-gate.sh \
                    retry.sh refresh-arch-diagram.sh \
-                   tests/test-retry.sh tests/test-refresh-arch-diagram.sh; do
+                   tests/test-retry.sh tests/test-refresh-arch-diagram.sh \
+                   tests/test-contract-test-plan-schema.sh tests/test-harness.sh; do
             echo "Checking $f..."
             shellcheck --severity=warning "$f"
           done
@@ -78,6 +79,7 @@ jobs:
         run: scripts/check-wrapper-parity.sh
 
       - name: Run plan schema contract tests
+        timeout-minutes: 3
         run: scripts/contract-test-plan-schema.sh
 
       - name: Emit structured observability summary
@@ -86,6 +88,7 @@ jobs:
         # the "Summary" tab of this workflow run in the Actions UI).
         # JSON lines can be ingested by any log aggregator (Datadog, Splunk, etc.).
         # See CONTRIBUTING.md § "Observability" for details.
+        timeout-minutes: 3
         run: scripts/ci-observe.sh
 
   # ── Soft-gate matrix job ────────────────────────────────────────────────────
@@ -145,6 +148,7 @@ jobs:
         run: chmod +x scripts/refresh-arch-diagram.sh
 
       - name: Check architecture index for drift
+        timeout-minutes: 5
         run: |
           echo "## Architecture diagram drift report" >> "${GITHUB_STEP_SUMMARY}"
           echo '```' >> "${GITHUB_STEP_SUMMARY}"

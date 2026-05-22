@@ -428,12 +428,49 @@ All inline `# shellcheck disable` directives are documented here with rationale.
 | `scripts/contract-test-plan-schema.sh` | SC2001 | `sed 's/^/ /'` | ShellCheck suggests `${var//search/replace}` but bash parameter expansion cannot add a prefix to every line of a multi-line string. `sed` is the correct tool for per-line prefixing. |
 | `scripts/refresh-arch-diagram.sh` | SC2064 | `trap "echo \${LINENO} >> …" DEBUG` | The `COVERAGE_LOG` path must expand **now** (at trap-install time) so subprocesses write to the same file. Using double quotes is intentional; SC2064 warns about this but the early-expansion behaviour is required here. |
 | `scripts/refresh-arch-diagram.sh` | SC2016 | `printf '| \`%s\` | \`%s\` |'` | Backtick literals in a `printf` markdown format string — not shell command substitution. Single-quote context is unavoidable inside the `{ … } > file` block. |
+| `scripts/validate-arch-diagram.sh` | SC2154 | `trap '_ec=$?; _t1=...'` | `_ec`, `_t1`, `_dur` are assigned inside the single-quoted trap body. ShellCheck cannot trace variable assignments across single-quote boundaries and incorrectly reports them as unassigned. |
+| `scripts/check-wrapper-parity.sh` | SC2154 | `trap '_ec=$?; _t1=...'` | Same as above — trap body variables assigned and used entirely within the quoted string. |
 
 To add a new suppression:
 1. Place `# shellcheck disable=SCXXXX` on the line immediately before the flagged code
 2. Add a comment on the line above the directive explaining *why* the finding does not apply
 3. Add a row to the table above in this file
 
+
+
+### CI step timeouts
+
+Every slow or potentially unbounded CI step in `ci-architecture-validation.yaml` has a
+`timeout-minutes:` cap to prevent a hung run from consuming the 6-hour GitHub Actions limit:
+
+| Step | Baseline (local) | Cap |
+|------|-----------------|-----|
+| Run plan schema contract tests | ~3.5 s | 3 min |
+| Emit structured observability summary | ~2.3 s | 3 min |
+| Check architecture index for drift | ~5.3 s | 5 min |
+
+To adjust a cap, edit the `timeout-minutes:` value in `.github/workflows/ci-architecture-validation.yaml`.
+To remove a cap, delete the `timeout-minutes:` line (rollback).
+
+### ShellCheck coverage
+
+The ShellCheck step in `ci-architecture-validation.yaml` covers all scripts in `scripts/`:
+
+```
+scripts/validate-arch-diagram.sh
+scripts/check-wrapper-parity.sh
+scripts/contract-test-plan-schema.sh
+scripts/ci-observe.sh
+scripts/ci-soft-gate.sh
+scripts/retry.sh
+scripts/refresh-arch-diagram.sh
+scripts/tests/test-retry.sh
+scripts/tests/test-refresh-arch-diagram.sh
+scripts/tests/test-contract-test-plan-schema.sh
+scripts/tests/test-harness.sh
+```
+
+To add a new script: append it to the `for f in` list in the ShellCheck step.
 
 
 ### Finding: no standalone test framework
