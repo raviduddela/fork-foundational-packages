@@ -189,6 +189,43 @@ assert_contains "unquoted bar found" "ADDED   bar" "${out}"
 rm -rf "${sandbox}"
 echo ""
 
+# ── Test 8: die() when ARCH_DOC is missing ───────────────────────────────────
+echo "Test 8: die() when architecture doc does not exist"
+sandbox=$(make_sandbox)
+rm "${sandbox}/docs/architecture.md"
+set +e
+out=$(run_script "${sandbox}" --check 2>&1)
+rc=$?
+set -e
+assert_eq "exit code 1 when ARCH_DOC missing" "1" "$rc"
+assert_contains "error mentions 'not found'" "not found" "${out}"
+rm -rf "${sandbox}"
+echo ""
+
+# ── Test 9: die() when LINUX_DIR is missing ──────────────────────────────────
+echo "Test 9: die() when linux/ directory does not exist"
+sandbox=$(make_sandbox)
+rm -rf "${sandbox}/linux"
+set +e
+out=$(run_script "${sandbox}" --check 2>&1)
+rc=$?
+set -e
+assert_eq "exit code 1 when LINUX_DIR missing" "1" "$rc"
+assert_contains "error mentions 'not found'" "not found" "${out}"
+rm -rf "${sandbox}"
+echo ""
+
+# ── Test 10: plan.sh with no pkg_name is silently skipped ────────────────────
+echo "Test 10: plan.sh without pkg_name line is skipped"
+sandbox=$(make_sandbox)
+mkdir -p "${sandbox}/linux/tools/nopkg"
+printf 'pkg_version="1.0"\n' > "${sandbox}/linux/tools/nopkg/plan.sh"
+out=$(run_script "${sandbox}" --summary-only)
+# Package count should still be 3 (foo, bar, baz) — nopkg has no pkg_name
+assert_contains "TOTAL still 3 packages" "TOTAL   3 repo packages" "${out}"
+rm -rf "${sandbox}"
+echo ""
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 
 echo "Results: ${PASS} passed, ${FAIL} failed"

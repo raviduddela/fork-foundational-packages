@@ -656,3 +656,61 @@ For a ready-to-paste Copilot orientation prompt, see [`docs/onboarding-walk.md`]
 4. If your plan references a local patch file, ensure it is committed alongside `plan.sh`
 5. If `docs/architecture.md` is updated to include your package, run `scripts/validate-arch-diagram.sh`
    to verify all paths resolve before opening a PR
+
+---
+
+## Coverage measurement
+
+`scripts/measure-coverage.sh` reports line-coverage for `scripts/refresh-arch-diagram.sh` using
+bash's built-in `DEBUG` trap — no external tooling required.
+
+### How it works
+
+1. `measure-coverage.sh` exports `COVERAGE_LOG=<tmpfile>` then runs the test suite.
+2. `refresh-arch-diagram.sh` detects `COVERAGE_LOG` and installs a `DEBUG` trap with `set -T`
+   (functrace) so every executed line number — including function-body lines — is appended to the file.
+3. After the test run, the script counts unique line numbers and reports coverage as a percentage
+   of non-blank, non-comment lines.
+
+### Running locally
+
+```bash
+bash scripts/measure-coverage.sh \
+  scripts/refresh-arch-diagram.sh \
+  scripts/tests/test-refresh-arch-diagram.sh
+```
+
+Expected output (format):
+
+```
+target:                  refresh-arch-diagram.sh
+total_non_blank_lines:   112
+covered_lines:           78
+coverage:                69%
+```
+
+### Before/after evidence (Exercise 17)
+
+| Metric | Before (7 tests) | After (10 tests) |
+|--------|-----------------|-----------------|
+| Total executable lines | 111 | 112 |
+| Covered lines | 75 | 78 |
+| **Coverage** | **67%** | **69%** |
+
+New tests added (Tests 8–10):
+
+| Test | Branch covered |
+|------|---------------|
+| 8: missing `ARCH_DOC` | `die()` called from L62; function body lines |
+| 9: missing `LINUX_DIR` | `die()` called from L63; function body lines |
+| 10: `plan.sh` without `pkg_name` | Empty-name guard (`[[ -n "${pkg_name}" ]]` false branch) |
+
+`set -T` (bash functrace) was added to the instrumentation block so the DEBUG trap
+propagates into `die()` and other function bodies; without it, function-internal lines
+are invisible to the trap.
+
+### Rollback
+
+Remove the `if [[ -n "${COVERAGE_LOG:-}" ]]; then … fi` block from `refresh-arch-diagram.sh`
+and delete `scripts/measure-coverage.sh`. Normal script behaviour is unaffected because
+`COVERAGE_LOG` is never set outside the measurement tool.
