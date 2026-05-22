@@ -119,6 +119,35 @@ run_check "<check-name>" "<items-label>" "<expected-count>" "scripts/<your-scrip
 The script must exit 0 on success and non-zero on failure. The items count is extracted
 automatically from the script's output if it matches `<N> paths|plans|wrapper|package`.
 
+
+#### Standalone script instrumentation (EMIT_LOG=1)
+
+`validate-arch-diagram.sh` and `check-wrapper-parity.sh` also support direct JSON
+emission when called outside the `ci-observe.sh` orchestrator. Set `EMIT_LOG=1`:
+
+```bash
+# Emit JSON log line from validate-arch-diagram.sh
+EMIT_LOG=1 bash scripts/validate-arch-diagram.sh
+
+# Emit JSON log line from check-wrapper-parity.sh
+EMIT_LOG=1 bash scripts/check-wrapper-parity.sh
+
+# Pipe to jq for pretty output
+EMIT_LOG=1 bash scripts/validate-arch-diagram.sh 2>/dev/null | grep '^{' | jq .
+```
+
+Sample output:
+```json
+{"timestamp":"2026-05-22T13:39:23Z","check":"arch-paths","status":"pass","duration_ms":47,"items_checked":10,"detail":"All 10 paths verified"}
+{"timestamp":"2026-05-22T13:40:00Z","check":"wrapper-parity","status":"pass","duration_ms":160,"items_checked":7,"detail":"All 7 pairs identical"}
+```
+
+The JSON schema matches the `ci-observe.sh` format exactly, so log aggregators
+ingesting `ci-observe.sh` output will accept these lines without changes.
+
+In CI (`ci-architecture-validation.yaml`), `EMIT_LOG: "1"` is set on both steps so
+each standalone run produces a structured log line in the job output.
+
 ---
 
 ## Soft coverage gating

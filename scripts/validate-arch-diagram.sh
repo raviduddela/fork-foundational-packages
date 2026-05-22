@@ -14,6 +14,31 @@ ARCH_DOC="${REPO_ROOT}/docs/architecture.md"
 
 # Print an error message to stderr and exit 1.
 die() { echo "ERROR: $*" >&2; exit 1; }
+# --- Structured logging helpers (activated by EMIT_LOG=1) -------------------
+# Set EMIT_LOG=1 to emit a JSON line: {timestamp,check,status,duration_ms,items_checked,detail}
+_T0=0
+if [[ -n "${EMIT_LOG:-}" ]]; then
+  now_iso() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+  now_ms() {
+    date +%s%3N 2>/dev/null | grep -qE '^[0-9]{13}$' && date +%s%3N && return
+    python3 -c "import time; print(int(time.time()*1000))" 2>/dev/null && return
+    echo $(( $(date +%s) * 1000 ))
+  }
+  emit_log() {
+    local check="$1" status="$2" duration_ms="$3" items="$4" detail="$5"
+    printf '{"timestamp":"%s","check":"%s","status":"%s","duration_ms":%s,"items_checked":%s,"detail":"%s"}
+'       "$(now_iso)" "$check" "$status" "$duration_ms" "$items" "$detail"
+  }
+  _T0=$(now_ms)
+  trap '_ec=$?; _t1=$(now_ms); _dur=$(( _t1 - _T0 ))
+    if [[ $_ec -eq 0 ]]; then
+      emit_log "arch-paths" "pass" "$_dur" "${#PATHS[@]:-0}" "All ${#PATHS[@]:-0} paths verified"
+    else
+      emit_log "arch-paths" "fail" "$_dur" "${#PATHS[@]:-0}" "${MISSING:-?} path(s) missing"
+    fi' EXIT
+fi
+# ----------------------------------------------------------------------------
+
 
 [[ -f "${ARCH_DOC}" ]] || die "architecture doc not found at ${ARCH_DOC}"
 

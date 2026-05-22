@@ -68,9 +68,13 @@ jobs:
           echo "ShellCheck: all scripts clean ✅"
 
       - name: Run path validation
+        env:
+          EMIT_LOG: "1"
         run: scripts/validate-arch-diagram.sh
 
       - name: Run wrapper parity check
+        env:
+          EMIT_LOG: "1"
         run: scripts/check-wrapper-parity.sh
 
       - name: Run plan schema contract tests
