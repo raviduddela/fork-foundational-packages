@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v4.6.2
 
       - name: Make scripts executable
-        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh scripts/retry.sh
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh scripts/retry.sh scripts/refresh-arch-diagram.sh
 
       - name: Run retry helper unit tests
         # Validates retry-with-backoff logic: success path, transient failure recovery,
@@ -43,19 +43,24 @@ jobs:
         # so this step completes in under 1s.  See scripts/tests/test-retry.sh.
         run: bash scripts/tests/test-retry.sh
 
+      - name: Run architecture diagram refresh tests
+        # Validates refresh-arch-diagram.sh logic: drift detection, update idempotency,
+        # added/removed package reporting.  All tests use sandbox fixtures.
+        run: bash scripts/tests/test-refresh-arch-diagram.sh
+
       - name: ShellCheck scripts/ (strict)
         # Path-scoped static analysis for scripts/ only — does not affect plan.sh files.
-        # Config: scripts/.shellcheckrc (severity=warning, optional checks enabled).
+        # Config: scripts/.shellcheckrc (optional checks enabled).
+        # --severity=warning passed explicitly (shellcheck rcfile does not support severity=).
         # All suppressions are documented in CONTRIBUTING.md § "ShellCheck suppressions".
-        # Note: files are checked individually; shellcheck picks up scripts/.shellcheckrc
-        # automatically when run from the scripts/ directory.
         run: |
           cd scripts
           for f in validate-arch-diagram.sh check-wrapper-parity.sh \
                    contract-test-plan-schema.sh ci-observe.sh ci-soft-gate.sh \
-                   retry.sh tests/test-retry.sh; do
+                   retry.sh refresh-arch-diagram.sh \
+                   tests/test-retry.sh tests/test-refresh-arch-diagram.sh; do
             echo "Checking $f..."
-            shellcheck "$f"
+            shellcheck --severity=warning "$f"
           done
           echo "ShellCheck: all scripts clean ✅"
 
@@ -113,3 +118,28 @@ jobs:
         env:
           SOFT_GATE_STRICT: ${{ matrix.strict }}
         run: scripts/ci-soft-gate.sh
+
+  # ── Architecture diagram drift check ────────────────────────────────────────
+  # Advisory: reports when new linux/ packages are not yet reflected in
+  # docs/architecture.md.  Never blocks merges.
+  # To refresh: bash scripts/refresh-arch-diagram.sh --update
+  # See CONTRIBUTING.md § "Architecture diagram refresh".
+  arch-drift:
+    name: Architecture diagram drift (advisory)
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [validate]
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.6.2
+
+      - name: Make refresh script executable
+        run: chmod +x scripts/refresh-arch-diagram.sh
+
+      - name: Check architecture index for drift
+        run: |
+          echo "## Architecture diagram drift report" >> "${GITHUB_STEP_SUMMARY}"
+          echo '```' >> "${GITHUB_STEP_SUMMARY}"
+          bash scripts/refresh-arch-diagram.sh --check 2>&1 | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo '```' >> "${GITHUB_STEP_SUMMARY}"
