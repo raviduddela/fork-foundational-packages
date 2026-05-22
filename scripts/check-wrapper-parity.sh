@@ -31,6 +31,8 @@ if [[ -n "${EMIT_LOG:-}" ]]; then
 '       "$(now_iso)" "$check" "$status" "$duration_ms" "$items" "$detail"
   }
   _T0=$(now_ms)
+  # SC2154: _ec/_dur/_t1 are assigned inside the trap body; ShellCheck cannot see inside single-quoted strings.
+  # shellcheck disable=SC2154
   trap '_ec=$?; _t1=$(now_ms); _dur=$(( _t1 - _T0 ))
     if [[ $_ec -eq 0 ]]; then
       emit_log "wrapper-parity" "pass" "$_dur" "$_PAIRS_CHECKED" "All $_PAIRS_CHECKED pairs identical"
