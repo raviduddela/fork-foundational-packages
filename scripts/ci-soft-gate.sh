@@ -45,6 +45,12 @@ SOFT_GATE_STRICT="${SOFT_GATE_STRICT:-0}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GOLDEN_FILE="${REPO_ROOT}/scripts/golden/plan-names.txt"
 
+# Source resilience helper. with_timeout guards find|wc against slow filesystems.
+# Tuning: TIMEOUT_DEFAULT_S (default 30s); RETRY_SLEEP_CMD=: for tests.
+: "${TIMEOUT_DEFAULT_S:=30}"
+# shellcheck source=retry.sh disable=SC1091
+source "${REPO_ROOT}/scripts/retry.sh"
+
 now_iso() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
 now_ms() {
   date +%s%3N 2>/dev/null | grep -qE '^[0-9]{13}$' && date +%s%3N \
@@ -178,9 +184,16 @@ DRIFT_STATUS="pass"
 
 if [[ -f "${GOLDEN_FILE}" ]]; then
   GOLDEN_COUNT=$(wc -l < "${GOLDEN_FILE}" | tr -d ' ')
-  # Count linux-only plans (golden file only covers linux)
-  CURRENT_LINUX=$(find "${REPO_ROOT}/linux" -name "plan.sh" | wc -l | tr -d ' ')
-  if [[ $GOLDEN_COUNT -gt 0 ]]; then
+  # Count linux-only plans. with_timeout guards find against a hung mount (exit 124 = timeout).
+  # shellcheck disable=SC2329  # called via with_timeout; ShellCheck cannot trace indirect invocation
+  _count_linux_plans() { find "${REPO_ROOT}/linux" -name "plan.sh" | wc -l | tr -d ' '; }
+  find_rc=0
+  CURRENT_LINUX=$(with_timeout "${TIMEOUT_DEFAULT_S}" _count_linux_plans) || find_rc=$?
+  if [[ $find_rc -eq 124 ]]; then
+    warn "Plan count: find timed out after ${TIMEOUT_DEFAULT_S}s -- skipping drift check"
+    DRIFT_STATUS="warn"
+  fi
+  if [[ $GOLDEN_COUNT -gt 0 && ${find_rc} -ne 124 ]]; then
     DIFF=$(( CURRENT_LINUX - GOLDEN_COUNT ))
     DRIFT_PCT=$(( DIFF * 100 / GOLDEN_COUNT ))
     ABS_DRIFT=${DRIFT_PCT#-}   # absolute value
