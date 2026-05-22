@@ -1045,3 +1045,62 @@ are invisible to the trap.
 Remove the `if [[ -n "${COVERAGE_LOG:-}" ]]; then … fi` block from `refresh-arch-diagram.sh`
 and delete `scripts/measure-coverage.sh`. Normal script behaviour is unaffected because
 `COVERAGE_LOG` is never set outside the measurement tool.
+
+
+---
+
+## Exercise 15 -- Resilience patterns (`with_timeout`)
+
+### What was added
+
+The `with_timeout <seconds> <cmd>` helper was added to `scripts/retry.sh` and applied
+to three call paths that previously had no timeout guard.
+
+| Script | Guarded call | Timeout |
+|--------|-------------|---------|
+| `validate-arch-diagram.sh` | `grep` path extraction | 10 s |
+| `check-wrapper-parity.sh` | `diff` per wrapper pair | 5 s |
+| `ci-soft-gate.sh` | `find linux/ | wc -l` | 30 s |
+
+### `with_timeout` usage pattern
+
+```bash
+source "${REPO_ROOT}/scripts/retry.sh"
+TIMEOUT_DEFAULT_S="${TIMEOUT_DEFAULT_S:-30}"   # tunable per script
+
+result=$(with_timeout "${TIMEOUT_DEFAULT_S}" my_function) || rc=$?
+if [[ $rc -eq 124 ]]; then
+  warn "Operation timed out after ${TIMEOUT_DEFAULT_S}s"
+fi
+```
+
+Exit code 124 follows the GNU `timeout` convention and is produced by mapping
+SIGTERM (exit 143) or SIGKILL (exit 137) to 124.
+
+### Tuning
+
+| Env var | Default | Override |
+|---------|---------|---------|
+| `TIMEOUT_DEFAULT_S` | Per-script (30/10/5) | `TIMEOUT_DEFAULT_S=120 bash scripts/ci-soft-gate.sh` |
+| `RETRY_SLEEP_CMD` | `sleep` | `RETRY_SLEEP_CMD=: bash ...` (tests only) |
+
+See `docs/runbook.md` for full tuning guidance and escalation procedures.
+
+### Test coverage
+
+`scripts/tests/test-resilience.sh` (12 assertions):
+
+| Test | What it validates |
+|------|------------------|
+| 1 | Fast command passes through (exit 0) |
+| 2 | Non-zero exit propagated |
+| 3 | Timeout returns exit 124 |
+| 4 | `retry_with_backoff` retries on transient failure |
+| 5 | `validate-arch-diagram.sh` runs cleanly end-to-end |
+| 6 | Hanging command terminated with exit 124 |
+| 7 | `ci-soft-gate.sh` advisory mode exits 0 when find times out |
+
+### Rollback
+
+Replace `with_timeout N cmd` with bare `cmd` in the affected script.
+Remove the `source scripts/retry.sh` line and `TIMEOUT_DEFAULT_S` initialisation.

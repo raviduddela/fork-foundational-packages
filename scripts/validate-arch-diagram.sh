@@ -44,13 +44,20 @@ fi
 
 [[ -f "${ARCH_DOC}" ]] || die "architecture doc not found at ${ARCH_DOC}"
 
+# Source resilience helper (retry + timeout). RETRY_SLEEP_CMD=: skips sleep in tests.
+: "${TIMEOUT_DEFAULT_S:=10}"
+# shellcheck source=retry.sh disable=SC1091
+source "${REPO_ROOT}/scripts/retry.sh"
+
 # Extract unique relative paths following the literal token "path: "
 # Matches both plain-text lines and strings inside Mermaid node labels.
-# Uses grep -oE + sed for portability across macOS (bash 3/BSD grep) and Linux.
+# Resilience: with_timeout guards grep against hung I/O on slow/NFS filesystems.
+# Tuning: TIMEOUT_DEFAULT_S (default 10s).
+_extract_paths() { grep -oE 'path: [a-zA-Z0-9._/\-]+' "${ARCH_DOC}" | sed 's/path: //' | sort -u; }
 PATHS=()
 while IFS= read -r p; do
   PATHS+=("$p")
-done < <(grep -oE 'path: [a-zA-Z0-9._/\-]+' "${ARCH_DOC}" | sed 's/path: //' | sort -u)
+done < <(with_timeout "${TIMEOUT_DEFAULT_S}" _extract_paths)
 
 [[ ${#PATHS[@]} -gt 0 ]] || die "no 'path:' tokens found in ${ARCH_DOC}"
 

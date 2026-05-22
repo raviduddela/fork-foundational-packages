@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@v4.6.2
 
       - name: Make scripts executable
-        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh scripts/retry.sh scripts/refresh-arch-diagram.sh
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh scripts/retry.sh scripts/refresh-arch-diagram.sh scripts/autofix-shellcheck.sh
 
       - name: Run retry helper unit tests
         # Validates retry-with-backoff logic: success path, transient failure recovery,
@@ -50,6 +50,12 @@ jobs:
         # Validates refresh-arch-diagram.sh logic: drift detection, update idempotency,
         # added/removed package reporting.  All tests use sandbox fixtures.
         run: bash scripts/tests/test-refresh-arch-diagram.sh
+
+      - name: Run resilience helper tests
+        # Validates with_timeout: success path, timeout (exit 124), non-zero pass-through,
+        # retry integration, and application to validate-arch-diagram.sh / ci-soft-gate.sh.
+        # Uses RETRY_SLEEP_CMD=: (no-op) so watchdog fires instantly; completes in <2s.
+        run: bash scripts/tests/test-resilience.sh
 
       - name: ShellCheck scripts/ (strict)
         # Path-scoped static analysis for scripts/ only — does not affect plan.sh files.
@@ -63,7 +69,8 @@ jobs:
                    contract-test-plan-schema.sh ci-observe.sh ci-soft-gate.sh \
                    retry.sh refresh-arch-diagram.sh \
                    tests/test-retry.sh tests/test-refresh-arch-diagram.sh \
-                   tests/test-contract-test-plan-schema.sh tests/test-harness.sh; do
+                   tests/test-contract-test-plan-schema.sh tests/test-harness.sh \
+                   tests/test-resilience.sh; do
             echo "Checking $f..."
             shellcheck --severity=info -x "$f"
           done

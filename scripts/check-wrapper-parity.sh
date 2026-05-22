@@ -14,6 +14,13 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+# Source resilience helper. with_timeout guards diff against hung I/O.
+# Tuning: TIMEOUT_DEFAULT_S (default 5s per diff); RETRY_SLEEP_CMD=: for tests.
+: "${TIMEOUT_DEFAULT_S:=5}"
+# shellcheck source=retry.sh disable=SC1091
+source "${REPO_ROOT}/scripts/retry.sh"
+
 # --- Structured logging helpers (activated by EMIT_LOG=1) -------------------
 # Set EMIT_LOG=1 to emit a JSON line: {timestamp,check,status,duration_ms,items_checked,detail}
 _PAIRS_CHECKED=0
@@ -63,13 +70,19 @@ check_pair() {
     return
   fi
 
-  if diff -q "${abs_a}" "${abs_b}" > /dev/null 2>&1; then
+  # with_timeout guards against diff hanging on unavailable mounts (exit 124 = timeout).
+  local diff_rc=0
+  with_timeout "${TIMEOUT_DEFAULT_S}" diff -q "${abs_a}" "${abs_b}" > /dev/null 2>&1 || diff_rc=$?
+  if [[ $diff_rc -eq 0 ]]; then
     echo "  ✓  ${label}"
+  elif [[ $diff_rc -eq 124 ]]; then
+    echo "  ✗  TIMEOUT: ${label} (diff exceeded ${TIMEOUT_DEFAULT_S}s)" >&2
+    FAILURES=$((FAILURES + 1))
   else
     echo "  ✗  DIVERGED: ${label}" >&2
     echo "       reference: ${file_a}" >&2
     echo "       diverged:  ${file_b}" >&2
-    diff "${abs_a}" "${abs_b}" >&2 || true
+    with_timeout "${TIMEOUT_DEFAULT_S}" diff "${abs_a}" "${abs_b}" >&2 || true
     FAILURES=$((FAILURES + 1))
   fi
 }
