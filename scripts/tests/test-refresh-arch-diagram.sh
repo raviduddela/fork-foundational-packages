@@ -13,7 +13,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${REPO_ROOT}/scripts/refresh-arch-diagram.sh"
 
 # ── Shared test harness (assert_eq, assert_contains, PASS/FAIL, print_results) ─
-# shellcheck source=test-harness.sh
+# shellcheck source=tests/test-harness.sh
 source "$(dirname "$0")/test-harness.sh"
 
 # ── Sandbox builder ───────────────────────────────────────────────────────────
@@ -106,6 +106,8 @@ echo ""
 echo "Test 3: check mode exits 0 when no drift"
 sandbox=$(make_sandbox_with_index)
 # Add baz to the index so all 3 are covered
+# Single quotes in sed pattern are intentional: \n is a sed line-continuation escape, not a shell sequence.
+# shellcheck disable=SC2016
 sed -i '' 's/| `foo` | `linux\/tools\/foo\/plan.sh` |/| `baz` | `linux\/libs\/baz\/plan.sh` |\n| `foo` | `linux\/tools\/foo\/plan.sh` |/' \
   "${sandbox}/docs/architecture.md" 2>/dev/null || \
 sed -i 's/| `foo` | `linux\/tools\/foo\/plan.sh` |/| `baz` | `linux\/libs\/baz\/plan.sh` |\n| `foo` | `linux\/tools\/foo\/plan.sh` |/' \
@@ -126,9 +128,12 @@ run_script "${sandbox}" --update > /dev/null
 assert_contains "BEGIN marker present" \
   "<!-- BEGIN AUTO-GENERATED PACKAGE INDEX -->" \
   "$(cat "${sandbox}/docs/architecture.md")"
+# Literal backtick strings -- single quotes prevent glob/variable expansion intentionally.
+# shellcheck disable=SC2016
 assert_contains "foo row present" \
   '`foo`' \
   "$(cat "${sandbox}/docs/architecture.md")"
+# shellcheck disable=SC2016
 assert_contains "bar row present" \
   '`bar`' \
   "$(cat "${sandbox}/docs/architecture.md")"
