@@ -1,262 +1,251 @@
-#  foundational-packages Walk trackBacklog 
+# Backlog -- foundational-packages scripts subsystem
 
-Identified during the Walk methodology learning track (exercises 10).1
-Each item is scoped to one PR and includes acceptance criteria and relevant code paths.
-
-Items are ordered by risk (highest first).
-
----
-
-## BACK- Fix golden snapshot to capture unquoted `pkg_name` values1 
-
-**Type:** Bug / correctness  
-**Risk:**  silent false-negative in contract test  Medium 
-**Code path:** `scripts/contract-test-plan-schema.sh` lines 78, `scripts/golden/plan-names.txt`77
-
-### Problem
-
-The golden snapshot extraction uses:
-
-```bash
-grep -rh '^pkg_name="[^"]*"' "${REPO_ROOT}/linux"
-```
-
-This only matches **quoted** values (`pkg_name="curl"`). Seven plans use **unquoted** form
-(`pkg_name=musl`, `pkg_name=node`, etc.) and are silently excluded from the snapshot:
-
-| Missing from golden | File |
-|---------------------|------|
-| `musl` | `linux/development/libraries/musl/x86_64-linux/plan.sh` |
-| `node` | `linux/development/interpreters/node/x86_64-linux/plan.sh` |
-| `pkg-config` | `linux/development/tools/misc/pkg-config/plan.sh` |
-| `protobuf-cpp` | `linux/development/libraries/protobuf-cpp/plan.sh` |
-| `protobuf-rust` | `linux/development/libraries/protobuf-rust/plan.sh` |
-| `python` | `linux/development/interpreters/python/plan.sh` |
-| `raml2html` | `linux/tools/text/raml2html/plan.sh` |
-
- 1 grep) already handles both forms correctly. Only the
-golden extraction lags behind.
-
-### Fix
-
-Replace the grep in the golden extraction block with the same broad pattern used in schema
-checking:
-
-```bash
-grep -rh '^pkg_name\s*=\s*"?[^"[:space:]]+"?' "${REPO_ROOT}/linux" \
-  | sed 's/pkg_name\s*=\s*"*\([^"[:space:]]*\)"*/\1/' \
-  | sort -u
-```
-
-Then regenerate: `bash scripts/contract-test-plan-schema.sh --update-golden`
-
-### Acceptance criteria
-
-- [ ] Golden file includes all 197 linux `pkg_name` values (was 190)
-- [ ] `bash scripts/contract-test-plan-schema.sh` exits 0 with updated golden
-- [ ] `ci-soft-gate.sh` plan count drift drops from 3% to 0%
-- [ ] No regex change needed in schema-checking path (already correct)
-
-### Dependencies
-
- self-contained change to `scripts/contract-test-plan-schema.sh` and `scripts/golden/plan-names.txt`.None 
+Identified during the Walk methodology learning track.
+Each item is scoped to one PR, includes acceptance criteria, and links to specific code paths.
+Items are ordered by priority (highest first).
 
 ---
 
-## BACK- Pin `gitleaks/gitleaks-action` to an explicit SHA or patch tag2 
+## Status legend
 
-**Type:** Security / supply-chain  
-**Risk:**  floating `@v2` tag means the action could be updated silently  Medium 
-**Code path:** `.github/workflows/ci-secret-scanning.yaml` line 19
-
-### Problem
-
-```yaml
-uses: gitleaks/gitleaks-action@v2   # floating major tag
-```
-
-All other actions in this repo were pinned to explicit `@vMAJOR.MINOR.PATCH` tags
-(exercise 7). The gitleaks action was missed.
-
-### Fix
-
-```bash
-# Find latest v2 patch
-curl -s https://api.github.com/repos/gitleaks/gitleaks-action/releases?per_page=10 \
-  | grep tag_name | grep v2
-```
-
-Update `.github/workflows/ci-secret-scanning.yaml` to the latest v2.x.y tag.
-Add gitleaks-action to `.github/dependabot.yml` so future patches are automated.
-
-### Acceptance criteria
-
-- [ ] `gitleaks/gitleaks-action` pinned to explicit `@v2.x.y`
-- [ ] `.github/dependabot.yml` covers `gitleaks/gitleaks-action`
-- [ ] Secret scan CI job still runs and exits 0
-
-### Dependencies
-
-Depends on BACK-1 being done first if golden changes affect the scan (no hard dependency).
+| Status | Meaning |
+|--------|---------|
+| DONE | Completed in a prior exercise PR |
+| OPEN | Ready to work |
+| DEFERRED | Valid but low priority |
 
 ---
 
-## BACK- Auto-discover wrapper pairs instead of hardcoding them3 
+## BACK-1 -- Fix golden snapshot to capture unquoted pkg_name values
 
-**Type:** Maintainability  
-**Risk:** Low- new wrapper files added without updating the parity list are silently unchecked  Medium 
-**Code path:** `scripts/check-wrapper-parity.sh` lines 60, `scripts/ci-soft-gate.sh` lines 906829
+**Status:** DONE (exercise 20 / contract test PR)
+**Type:** Bug / correctness
+**Code path:** `scripts/contract-test-plan-schema.sh` line 82, `scripts/golden/plan-names.txt`
+
+Fixed grep: `-E '^pkg_name="?[^"[:space:]]+"?'` + sed normalisation.
+Golden file updated: 190 -> 197 entries. All 7 previously missing plans now included.
+
+---
+
+## BACK-2 -- Pin gitleaks/gitleaks-action to explicit patch tag
+
+**Status:** DONE (exercise 22 / dependency hygiene PR)
+**Type:** Security / supply-chain
+**Code path:** `.github/workflows/ci-secret-scanning.yaml` line 27
+
+Pinned: `gitleaks/gitleaks-action@v2` -> `@v2.3.9`.
+
+---
+
+## BACK-3 -- Auto-discover wrapper pairs instead of hardcoding them
+
+**Status:** OPEN
+**Type:** Maintainability
+**Priority:** Medium
+**Code paths:**
+- `scripts/check-wrapper-parity.sh` lines 52-77 (hardcoded `check_pair` calls)
+- `scripts/ci-soft-gate.sh` lines 68-90 (hardcoded wrapper count `7`)
 
 ### Problem
 
-Both `check-wrapper-parity.sh` and `ci-soft-gate.sh` contain **hardcoded lists** of wrapper
-pairs. Currently 12 wrapper files exist across 3 types:
+Both scripts contain hardcoded lists of wrapper pairs. When a new package adding a
+`ld-wrapper.sh`, `cc-wrapper.sh`, or `rustc-wrapper.sh` is merged, the parity check
+silently skips it unless the list is updated manually.
 
-```
-6  ld-wrapper.sh
-4  cc-wrapper.sh
-2  rustc-wrapper.sh
-```
-
-When a new package adding a wrapper is merged, the parity check will not cover it unless
-the pair is manually added to both scripts.
-
-### Fix
-
-Replace hardcoded pairs with auto-discovery: find all `*-wrapper.sh` files, group by
-filename, pick the `linux/development/` copy as reference, and diff against all others
-(excluding known intentional variants via an exclusion list).
-
-```bash
-# Prototype: auto-discover all ld-wrapper.sh files
-REFERENCE=$(find linux/development -name "ld-wrapper.sh" | head -1)
-find linux -name "ld-wrapper.sh" ! -path "$REFERENCE" | while read copy; do
-  diff -q "$REFERENCE" "$copy" || echo "DIFFER: $copy"
-done
-```
-
-Known intentional variants to exclude:
-- `linux/development/compilers/rust/glibc/x86_64-linux/ld-wrapper.sh` (simplified env var names)
-- `linux/bootstrap/build-tools/cross-compiler/native-cross-gcc/x86_64-linux/cc-wrapper.sh` (extra HAB_CXX_STD headers)
+Current hardcoded pairs: 7 (1 rustc + 4 ld + 2 cc)
 
 ### Acceptance criteria
 
-- [ ] `check-wrapper-parity.sh` discovers pairs dynamically via `find`
-- [ ] Exclusion list for intentional variants is documented in the script header
+- [ ] `check-wrapper-parity.sh` discovers `*-wrapper.sh` pairs via `find` instead of hardcoded list
+- [ ] Exclusion list for intentional variants documented in script header
 - [ ] Adding a new `ld-wrapper.sh` anywhere in `linux/` is automatically checked
-- [ ] `ci-soft-gate.sh` uses the same discovery logic (or delegates to `check-wrapper-parity.sh`)
-- [ ] All existing checks still pass
+- [ ] `ci-soft-gate.sh` wrapper count derived dynamically (not hardcoded `7`)
+- [ ] All existing 7 pairs still detected and checked
+- [ ] `bash scripts/tests/test-refresh-arch-diagram.sh` still passes (19/19)
 
-### Dependencies
+### Delegation patch plan
 
-None. Can be done independently of other items.
+```
+Agent instructions:
+1. In scripts/check-wrapper-parity.sh:
+   - Replace the hardcoded check_pair blocks with:
+     a. find linux/ -name "*-wrapper.sh" | sort > all_wrappers.txt
+     b. Group by filename (ld-wrapper.sh, cc-wrapper.sh, rustc-wrapper.sh)
+     c. For each group: pick linux/development/ copy as reference; diff all others
+   - Add EXCLUSION_LIST array at top of script (document intentional variants)
+   - Keep same exit-code contract: 0=all identical, 1=divergence found
+
+2. In scripts/ci-soft-gate.sh:
+   - Replace hardcoded wrapper_total=7 with dynamic count from find
+
+3. Update scripts/tests/ -- add test for auto-discovery (new wrapper detected)
+
+4. Run: bash scripts/check-wrapper-parity.sh && bash scripts/ci-soft-gate.sh
+   Expected: same output as before
+```
 
 ---
 
-## BACK- Add BATS unit tests for the validation scripts4 
+## BACK-4 -- Unit tests for ci-soft-gate.sh and ci-observe.sh
 
-**Type:** Test coverage  
-**Risk:**  currently zero test coverage for `scripts/*.sh` themselves  Low 
-**Code path:** `scripts/validate-arch-diagram.sh`, `scripts/check-wrapper-parity.sh`, `scripts/contract-test-plan-schema.sh`
+**Status:** OPEN
+**Type:** Test coverage
+**Priority:** Medium
+**Code paths:**
+- `scripts/ci-soft-gate.sh` (0 unit tests; validated end-to-end by CI only)
+- `scripts/ci-observe.sh` (0 unit tests; validated end-to-end by CI only)
+- `scripts/tests/` (add new test files here)
 
 ### Problem
 
-The validation scripts are tested only by running them against the real repo. There are no
-unit tests for:
-- `die()` helper (should exit 1 with correct message)
-- Missing-file detection in `validate-arch-diagram.sh`
-- Schema failure reporting in `contract-test-plan-schema.sh` (missing field output)
-- `ci-soft-gate.sh` warning threshold logic
+`ci-soft-gate.sh` contains threshold logic (path_pct, wrapper_pct, schema_pct,
+plan_drift_pct) and two modes (advisory/strict) with no unit test coverage.
+`ci-observe.sh` contains emit_log and run_check logic with no unit tests.
+Both are currently validated only by running against the real repo in CI.
 
-BATS (Bash Automated Testing System) is already packaged in this repo at:
-`linux/development/interpreters/bats/plan.sh` (`pkg_version="1.8.2"`)
-
-### Fix
-
-Create `scripts/tests/` directory with BATS test files:
-
-```
-scripts/tests/validate-arch-diagram.bats
-scripts/tests/contract-test-plan-schema.bats
-scripts/tests/ci-soft-gate.bats
-```
-
-Minimum test cases per script (one PR each to keep scope small):
-- Happy path (all pass)
- exit 1 + correct error message
- correct warning/error
+Risk: threshold changes or mode logic bugs go undetected until a CI run fails.
 
 ### Acceptance criteria
 
-- [ ] At least 3 BATS test cases for `validate-arch-diagram.sh`
-- [ ] Tests run with `bats scripts/tests/` (requires BATS installed locally)
-- [ ] CI workflow extended with a `bats` step using the Ubuntu package (`apt-get install bats`)
-- [ ] Tests cover at least one failure scenario (not just happy path)
+- [ ] `scripts/tests/test-ci-soft-gate.sh` created with >= 5 test cases:
+  - advisory mode always exits 0 even when threshold breached
+  - strict mode exits 1 when threshold breached
+  - JSON output contains expected fields
+  - `SOFT_GATE_STRICT=0` and `SOFT_GATE_STRICT=1` both tested
+  - Threshold boundary (at/above/below) tested
+- [ ] `scripts/tests/test-ci-observe.sh` created with >= 3 test cases:
+  - `emit_log` outputs valid JSON
+  - `--json` flag suppresses human output
+  - run_check captures exit code correctly
+- [ ] All new tests use `test-harness.sh` (source shared assertions)
+- [ ] New test files added to ShellCheck list in `ci-architecture-validation.yaml`
+- [ ] All existing 49 tests still pass
 
-### Dependencies
+### Delegation patch plan
 
-- BACK-3 should be complete first (auto-discovery simplifies testing wrapper logic)
-- Requires `bats` available in CI runner (`apt-get install bats` on ubuntu-latest)
+```
+Agent instructions:
+1. Study scripts/ci-soft-gate.sh:
+   - Identify all env vars it reads: SOFT_GATE_STRICT, GITHUB_STEP_SUMMARY
+   - Identify output: JSON line to stdout, Markdown to GITHUB_STEP_SUMMARY
+   - Identify exit code logic: advisory=0 always, strict=0 if all thresholds met
+
+2. Create scripts/tests/test-ci-soft-gate.sh:
+   - Source test-harness.sh
+   - Use SOFT_GATE_STRICT=0 to test advisory mode (should exit 0 even on failure)
+   - Use SOFT_GATE_STRICT=1 to test strict mode
+   - Mock the sub-scripts by setting PATH to a tmpdir with stub scripts
+   - Capture stdout with: OUT=$(bash scripts/ci-soft-gate.sh 2>/dev/null)
+   - Assert JSON fields with assert_contains
+
+3. Add to ci-architecture-validation.yaml shellcheck list and test step
+
+4. Run full suite: all 49 + new tests green
+```
 
 ---
 
-## BACK- Extend architecture diagram to cover bootstrap and Windows plans5 
+## BACK-5 -- Extend architecture diagram to cover bootstrap chain
 
-**Type:** Documentation / architecture visibility  
-**Risk:** Low  
-**Code path:** `docs/architecture.md`, `scripts/validate-arch-diagram.sh`
+**Status:** OPEN
+**Type:** Documentation / architecture visibility
+**Priority:** Low
+**Code paths:**
+- `docs/architecture.md` (current: 10 nodes, production linux only)
+- `scripts/validate-arch-diagram.sh` (validates any number of `path:` tokens)
 
 ### Problem
 
-The current architecture diagram covers 10 nodes in the production linux path:
-
-```
- curl
-       
- .hart
-```
-
-It omits:
-  the dependency chain is ~40 packages deepproduction) 
-- Windows plans (18 packages in `windows/`)
-- Cross-compilation toolchain (`build-tools-*` series)
-
-The `path:` validation script supports any number of nodes, so adding them is purely a
-documentation task.
-
-### Fix
-
-Add a third Mermaid diagram to `docs/architecture.md` showing:
- production/gcc`
- windows/tools/archivers/7zip`
-
-Each new node needs a corresponding `path:` token for CI validation.
+The architecture diagram covers only 10 production linux nodes. The bootstrap chain
+(~40 packages from stage0 through build-tools) and Windows plans (18 packages) are
+entirely absent, making the diagram misleading for contributors unfamiliar with the repo.
 
 ### Acceptance criteria
 
-- [ ] At least one new Mermaid diagram added (bootstrap chain OR Windows)
-- [ ] All new `path:` tokens point to real files
+- [ ] At least one new Mermaid subgraph added (bootstrap chain: 5-8 nodes)
+- [ ] All new `path:` tokens point to real files (validated by `validate-arch-diagram.sh`)
 - [ ] `bash scripts/validate-arch-diagram.sh` exits 0 with expanded path count
-- [ ] Architecture diagram renders correctly in GitHub Markdown preview
-
-### Dependencies
-
-None. Purely additive documentation.
+- [ ] Diagram renders correctly in GitHub Markdown preview
+- [ ] No changes to validation scripts needed (additive doc change only)
 
 ---
 
-## Dependency map
+## BACK-6 -- Add timeout-minutes to soft-gate job steps
 
-```
- independentBACK-1 (golden fix) 
- independentBACK-2 (gitleaks pin) 
- independentBACK-3 (wrapper auto-discovery) 
- (soft dep) depends on BACK-3 BACK-4 (BATS tests) 
- independentBACK-5 (arch diagram) 
-```
+**Status:** OPEN
+**Type:** CI reliability
+**Priority:** Low
+**Code paths:**
+- `.github/workflows/ci-architecture-validation.yaml` lines 118-125 (soft-gate steps)
 
- BACK-5
+### Problem
+
+The `validate` job steps now have `timeout-minutes` caps (added in CI reliability PR).
+The `soft-gate` matrix job steps still have no step-level timeouts.
+A hung `ci-soft-gate.sh` run would consume a runner for the full 6-hour job limit.
+
+### Acceptance criteria
+
+- [ ] `timeout-minutes: 3` added to `Run soft coverage gate` step
+- [ ] No other workflow changes
+- [ ] CI remains green after change
+- [ ] Rollback: delete the `timeout-minutes:` line
 
 ---
 
-*Generated during Walk track exercise 11. Last updated: 2026-05-22.*
+## BACK-7 -- Cache linux/ file scan in refresh-arch-diagram.sh
+
+**Status:** OPEN
+**Type:** Performance
+**Priority:** Low
+**Code paths:**
+- `scripts/refresh-arch-diagram.sh` lines 75-90 (filesystem scan loop, ~5s)
+
+### Problem
+
+Every `--check` and `--update` invocation re-scans all `linux/*/plan.sh` files.
+In the arch-drift CI job this runs on every push, taking ~5s each time.
+
+A cache keyed on `git rev-parse HEAD` would skip the scan when HEAD has not changed.
+
+### Acceptance criteria
+
+- [ ] Cache file stored at `.git/refresh-arch-cache/<sha>.txt` (git-ignored by default)
+- [ ] Cache hit: scan skipped, message `Using cached scan (HEAD unchanged)` emitted
+- [ ] Cache miss: scan runs, result stored in cache file
+- [ ] `--no-cache` flag bypasses cache
+- [ ] `bash scripts/tests/test-refresh-arch-diagram.sh` still passes (19/19)
+- [ ] Cache never interferes with `--update` mode (always re-scans)
+
+---
+
+## Priority order and dependencies
+
+```
+BACK-3 (wrapper auto-discovery)   -- no deps, medium value
+BACK-4 (soft-gate/observe tests)  -- no deps, medium value, good first task
+BACK-5 (arch diagram expand)      -- no deps, low effort, good first task
+BACK-6 (soft-gate timeouts)       -- no deps, 2-line change, easiest first task
+BACK-7 (scan cache)               -- no deps, low priority
+```
+
+### Good first tasks for agent delegation
+
+| Item | Why it suits delegation |
+|------|------------------------|
+| BACK-6 | 2-line YAML change; zero risk; clear acceptance criteria |
+| BACK-5 | Pure doc addition; no script changes; clear path to verify |
+| BACK-4 | Well-specified test cases; follows established test-harness.sh pattern |
+
+---
+
+## Completed items
+
+| Item | Fixed in | PR evidence |
+|------|---------|-------------|
+| BACK-1: Golden snapshot unquoted pkg_name | Exercise 20 | grep fix + 197 entries + regression test |
+| BACK-2: gitleaks pin @v2 -> @v2.3.9 | Exercise 22 | ci-secret-scanning.yaml updated |
+
+---
+
+*Last updated: 2026-05-22. Generated during Walk track exercise 12.*
