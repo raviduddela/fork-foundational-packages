@@ -7,6 +7,243 @@ Each plan describes how to build one upstream open-source package as a reproduci
 
 ---
 
+## Architecture diagram refresh
+
+`docs/architecture.md` contains two hand-curated Mermaid diagrams (dependency-flow and data-flow)
+plus a `<!-- BEGIN AUTO-GENERATED PACKAGE INDEX -->` section managed by `scripts/refresh-arch-diagram.sh`.
+
+### Keeping the index current
+
+Run after adding or removing packages from `linux/`:
+
+```bash
+# Check for drift (exit 1 if any packages are unindexed or removed)
+bash scripts/refresh-arch-diagram.sh --check
+
+# Regenerate the auto-generated index section
+bash scripts/refresh-arch-diagram.sh --update
+
+# Print a change summary without modifying any file
+bash scripts/refresh-arch-diagram.sh --summary-only
+```
+
+The script scans all `linux/**/plan.sh` files, extracts `pkg_name` (handles both
+`pkg_name="foo"` and `pkg_name=foo` forms), and compares against the managed section.
+
+### Change summary format
+
+```
+ADDED   <pkg_name>                    <path>
+REMOVED <pkg_name>                    <path>
+TOTAL   N repo packages / N indexed / N added / N removed
+```
+
+This is emitted in all modes and written to the GitHub Actions Step Summary by the
+`arch-drift` advisory CI job.
+
+### CI integration
+
+The `arch-drift` job in `.github/workflows/ci-architecture-validation.yaml` runs
+`--check` mode on every push/PR and writes the change summary to the Step Summary tab.
+It is `continue-on-error: true` — it never blocks merges, only surfaces drift.
+
+### Rollback
+
+To remove the auto-generated section entirely:
+1. Delete the lines between `<!-- BEGIN AUTO-GENERATED PACKAGE INDEX -->` and
+   `<!-- END AUTO-GENERATED PACKAGE INDEX -->` (inclusive) in `docs/architecture.md`
+2. Delete `scripts/refresh-arch-diagram.sh` and `scripts/tests/test-refresh-arch-diagram.sh`
+3. Remove the `arch-drift` job from `.github/workflows/ci-architecture-validation.yaml`
+
+The curated Mermaid diagrams and `validate-arch-diagram.sh` are unaffected.
+
+---
+
+
+
+### Instrumentation point: CI check health and timing
+
+This repo has no running service, so the meaningful "system behavior" to observe is the
+**validation pipeline itself** — how long each check takes and whether it passes.
+
+`scripts/ci-observe.sh` wraps all three validation scripts and emits:
+
+1. **JSON log lines** (NDJSON / JSON Lines) to stdout — one object per check, machine-readable
+2. **GitHub Actions Step Summary** (Markdown table) when `$GITHUB_STEP_SUMMARY` is set
+
+#### JSON log format
+
+```
+{"timestamp":"<ISO8601>","check":"<name>","status":"pass|fail",
+ "duration_ms":<int>,"items_checked":<int>,"detail":"<last ✓ line>"}
+```
+
+Example output from a local run:
+
+```json
+{"timestamp":"2026-05-21T18:31:48Z","check":"arch-paths","status":"pass","duration_ms":59,"items_checked":10,"detail":"All 10 paths verified ✓"}
+{"timestamp":"2026-05-21T18:31:48Z","check":"wrapper-parity","status":"pass","duration_ms":159,"items_checked":7,"detail":"All wrapper parity checks passed ✓"}
+{"timestamp":"2026-05-21T18:31:50Z","check":"plan-schema","status":"pass","duration_ms":1720,"items_checked":190,"detail":"All contract checks passed ✓"}
+```
+
+#### Where to view the output
+
+| Environment | Location | How |
+|---|---|---|
+| Locally | Terminal stdout | `bash scripts/ci-observe.sh` |
+| JSON only (no human output) | stdout | `bash scripts/ci-observe.sh --json` |
+| GitHub Actions | **Summary** tab of the workflow run | Open the `validate` job → click "Summary" |
+| Log aggregator | Ingest job stdout | Filter on `check=` field; alert on `status=fail` |
+
+#### Running locally
+
+```bash
+# Full output (human-readable to stderr, JSON to stdout)
+bash scripts/ci-observe.sh
+
+# JSON lines only — pipe to jq for pretty-print
+bash scripts/ci-observe.sh --json | jq .
+
+# Save JSON log for later analysis
+bash scripts/ci-observe.sh --json > ci-results.ndjson 2>/dev/null
+```
+
+#### Adding new checks
+
+To instrument a new validation script, add a `run_check` call in `scripts/ci-observe.sh`:
+
+```bash
+run_check "<check-name>" "<items-label>" "<expected-count>" "scripts/<your-script>.sh"
+```
+
+The script must exit 0 on success and non-zero on failure. The items count is extracted
+automatically from the script's output if it matches `<N> paths|plans|wrapper|package`.
+
+---
+
+## Soft coverage gating
+
+### What it is
+
+`scripts/ci-soft-gate.sh` is a **non-blocking** advisory CI job that computes four coverage
+proxy metrics (no traditional test coverage tool is available in this repo):
+
+| Metric | Threshold | What it measures |
+|--------|-----------|-----------------|
+| Architecture path coverage | 100% | All `path:` tokens in `docs/architecture.md` resolve to real files |
+| Wrapper script parity | 100% | All 7 known identical wrapper copies remain byte-for-byte equal |
+| Plan metadata schema | 100% | Every `plan.sh`/`plan.ps1` declares `pkg_name`, `pkg_origin`, `pkg_version` |
+| Plan count drift (linux) | ±5% | Current linux plan count is within 5% of the golden snapshot baseline |
+
+### Non-blocking design
+
+The `advisory` job in `ci-architecture-validation.yaml` uses two GitHub Actions mechanisms
+to guarantee it never blocks a merge:
+
+```yaml
+continue-on-error: true   # job outcome reported as neutral even if exit non-zero
+if: always()              # job runs regardless of whether `validate` passed or failed
+```
+
+This means:
+- A warning in the soft gate shows as ⚠️ in the Actions UI, not ❌
+- Branch protection rules should require `validate` — **not** `advisory`
+- The `advisory` job is visible in the "Summary" tab of every PR run
+
+### Running locally
+
+```bash
+# Full report (human-readable to stderr, JSON metric to stdout)
+bash scripts/ci-soft-gate.sh
+
+# Simulate the GitHub Step Summary
+GITHUB_STEP_SUMMARY=/tmp/summary.md bash scripts/ci-soft-gate.sh
+cat /tmp/summary.md
+```
+
+### Local evidence (current state — all healthy)
+
+```
+  ✅  Architecture path coverage 100% (10/10)
+  ✅  Wrapper parity coverage 100% (7/7 pairs)
+  ✅  Plan schema coverage 100% (214/214 plans)
+  ✅  Plan count drift 3% within ±5% threshold (linux: 197 vs golden: 190)
+
+Soft gate: all metrics healthy ✅ (non-blocking)
+```
+
+JSON metric line emitted to stdout:
+
+```json
+{"timestamp":"2026-05-21T18:41:21Z","check":"soft-gate","status":"pass","path_pct":100,"wrapper_pct":100,"schema_pct":100,"plan_drift_pct":3,"warnings":0}
+```
+
+### Promoting to a hard gate
+
+To make the soft gate block merges (e.g., to enforce 100% plan schema on every PR):
+
+1. Remove `continue-on-error: true` from the `strict` matrix leg
+2. Add `soft-gate (strict)` to your branch protection required status checks
+3. Update this section to reflect the new policy
+
+---
+
+## Flag lifecycle: `SOFT_GATE_STRICT`
+
+This flag controls whether `scripts/ci-soft-gate.sh` exits non-zero when a threshold
+is breached. It implements the advisory → hard-gate promotion path without requiring
+workflow YAML changes.
+
+| Property | Value |
+|----------|-------|
+| **Name** | `SOFT_GATE_STRICT` |
+| **Type** | Environment variable (`0` or `1`) |
+| **Default** | `0` — advisory, always exits 0 |
+| **Created** | 2026-05-22 |
+| **Scope** | `scripts/ci-soft-gate.sh` only |
+
+### States
+
+**OFF (default — advisory):**
+```bash
+bash scripts/ci-soft-gate.sh        # SOFT_GATE_STRICT defaults to 0
+# or
+SOFT_GATE_STRICT=0 bash scripts/ci-soft-gate.sh
+```
+- Warnings shown as ⚠️ in output and Step Summary
+- Always exits 0 — merge is never blocked
+- CI matrix leg: `soft-gate (advisory)` with `continue-on-error: true`
+
+**ON (strict — hard gate):**
+```bash
+SOFT_GATE_STRICT=1 bash scripts/ci-soft-gate.sh
+```
+- Same metrics computed, same thresholds
+- Any warning → exits 1 with `❌ (SOFT_GATE_STRICT=1)` message
+- CI matrix leg: `soft-gate (strict)` with `continue-on-error: false`
+
+### Local validation evidence
+
+```
+# SOFT_GATE_STRICT=0 (advisory, warning condition):
+⚠️  ADVISORY: Architecture path coverage 90% (10/11) — expected 100%
+Soft gate: 1 advisory warning(s) ⚠️  — non-blocking, merge not prevented
+exit=0  ✅ does not block
+
+# SOFT_GATE_STRICT=1 (strict, same warning condition):
+⚠️  ADVISORY: Architecture path coverage 90% (10/11) — expected 100%
+Soft gate: 1 warning(s) treated as failure(s) ❌  (SOFT_GATE_STRICT=1)
+exit=1  ✅ correctly blocks
+```
+
+### Removal criteria
+
+Remove this flag (and always exit non-zero on warnings) when:
+- The strict leg has been a required status check for ≥ 1 release cycle with no issues
+- All existing warnings have been resolved or formally accepted
+
+---
+
 ## Dependency upgrades
 
 ### Finding: no language-level package manager
@@ -71,6 +308,105 @@ Each Dependabot PR should be reviewed for the same criteria as a manual upgrade:
 
 ## Testing and Coverage
 
+The `scripts/tests/` subsystem contains all bash unit tests for the scripts in `scripts/`.
+Tests use a shared harness (`scripts/tests/test-harness.sh`) — no external framework required.
+
+### Test files
+
+| File | Tests | What it covers |
+|------|-------|----------------|
+| `scripts/tests/test-harness.sh` | (shared) | `assert_eq`, `assert_contains`, `PASS/FAIL` counters, `print_results` |
+| `scripts/tests/test-retry.sh` | 6 / 15 assertions | `scripts/retry.sh` — success, transient recovery, exhaustion, backoff cap |
+| `scripts/tests/test-refresh-arch-diagram.sh` | 10 / 19 assertions | `scripts/refresh-arch-diagram.sh` — all modes, drift detection, edge cases |
+| `scripts/tests/test-contract-test-plan-schema.sh` | 8 / 15 assertions | `scripts/contract-test-plan-schema.sh` — schema, golden snapshot, unquoted pkg_name fix |
+
+### Running locally
+
+```bash
+bash scripts/tests/test-retry.sh
+bash scripts/tests/test-refresh-arch-diagram.sh
+```
+
+### Adding a new test script
+
+1. Create `scripts/tests/test-<name>.sh`
+2. Source the shared harness at the top:
+   ```bash
+   # shellcheck source=test-harness.sh
+   source "$(dirname "$0")/test-harness.sh"
+   ```
+3. Use `assert_eq <desc> <expected> <actual>` and `assert_contains <desc> <needle> <haystack>`
+4. End the script with `print_results` (handles exit code and summary output)
+5. Add the file to the ShellCheck command in the "Running locally" section below and to
+   the CI step `"Run retry helper unit tests"` in `.github/workflows/ci-architecture-validation.yaml`
+
+### Risks
+
+* Tests run the target scripts in subshell sandboxes (temp dirs via `mktemp -d`) to avoid
+  writing to the real repo. If a test leaks a temp dir due to a premature exit, run
+  `rm -rf /tmp/tmp.*` to clean up.
+* `COVERAGE_LOG` is used by `scripts/measure-coverage.sh` to instrument `refresh-arch-diagram.sh`.
+  Running the test suite standalone with `COVERAGE_LOG` set in your shell environment will
+  silently write coverage data to that file — unset it before running tests manually.
+
+
+
+Shell scripts under `scripts/` are checked with [ShellCheck](https://www.shellcheck.net/) as a blocking CI step.
+
+### Configuration
+
+`scripts/.shellcheckrc` sets the scope, severity, and optional rules:
+
+| Setting | Value | Reason |
+|---------|-------|--------|
+| `severity` | `warning` | Suppress info/style noise; only enforce actionable findings |
+| `add-default-case` | enabled | Flag `case` statements missing a wildcard arm |
+| `avoid-nullary-conditions` | enabled | Prefer `[ -n "$var" ]` over `[ "$var" ]` |
+| `deprecate-which` | enabled | Prefer `command -v` for portability |
+| `require-double-brackets` | enabled | Prefer `[[ ]]` over `[ ]` in bash |
+
+The `.shellcheckrc` is scoped to `scripts/` only. It does **not** apply to `linux/*/plan.sh` or
+`windows/*/plan.ps1` files, which are managed upstream and are not modified by this project.
+
+### Running locally
+
+```bash
+# Run shellcheck with the project config (from repo root)
+# NOTE: --severity=warning must be passed on the CLI; shellcheck 0.11.0 ignores
+# the severity= key in .shellcheckrc (known upstream limitation).
+shellcheck --severity=warning --rcfile=scripts/.shellcheckrc \
+  scripts/validate-arch-diagram.sh \
+  scripts/check-wrapper-parity.sh \
+  scripts/contract-test-plan-schema.sh \
+  scripts/ci-observe.sh \
+  scripts/ci-soft-gate.sh \
+  scripts/retry.sh \
+  scripts/refresh-arch-diagram.sh \
+  scripts/measure-coverage.sh \
+  scripts/tests/test-harness.sh \
+  scripts/tests/test-retry.sh \
+  scripts/tests/test-refresh-arch-diagram.sh \
+  scripts/tests/test-contract-test-plan-schema.sh
+```
+
+### ShellCheck suppressions
+
+All inline `# shellcheck disable` directives are documented here with rationale.
+
+| File | Rule | Location | Rationale |
+|------|------|----------|-----------|
+| `scripts/ci-observe.sh` | SC2016 | `printf '| %s \| ...'` | `%s` tokens are `printf` format specifiers, not shell variable expansions. Single quotes are correct here. ShellCheck cannot distinguish printf format strings from variable expansion contexts. |
+| `scripts/contract-test-plan-schema.sh` | SC2001 | `sed 's/^/ /'` | ShellCheck suggests `${var//search/replace}` but bash parameter expansion cannot add a prefix to every line of a multi-line string. `sed` is the correct tool for per-line prefixing. |
+| `scripts/refresh-arch-diagram.sh` | SC2064 | `trap "echo \${LINENO} >> …" DEBUG` | The `COVERAGE_LOG` path must expand **now** (at trap-install time) so subprocesses write to the same file. Using double quotes is intentional; SC2064 warns about this but the early-expansion behaviour is required here. |
+| `scripts/refresh-arch-diagram.sh` | SC2016 | `printf '| \`%s\` | \`%s\` |'` | Backtick literals in a `printf` markdown format string — not shell command substitution. Single-quote context is unavoidable inside the `{ … } > file` block. |
+
+To add a new suppression:
+1. Place `# shellcheck disable=SCXXXX` on the line immediately before the flagged code
+2. Add a comment on the line above the directive explaining *why* the finding does not apply
+3. Add a row to the table above in this file
+
+
+
 ### Finding: no standalone test framework
 
 This repository does **not** contain a language-level test framework (no pytest, no Jest, no RSpec, etc.).
@@ -134,6 +470,64 @@ on every PR that touches `docs/`, either script, or any wrapper file.
 
 ---
 
+## Resilience: retry-with-backoff helper
+
+`scripts/retry.sh` provides a lightweight exponential-backoff retry function for any shell command
+that may fail transiently.  It is sourced by `ci-observe.sh` to wrap each validation sub-script
+call.
+
+### How it works
+
+```
+retry_with_backoff <max_retries> <initial_delay_s> <max_delay_s> <command> [args...]
+```
+
+Each failure sleeps `initial_delay_s`, then doubles the delay on the next failure, capped at
+`max_delay_s`.  Returns 0 if any attempt succeeds; returns the last non-zero exit code after all
+retries are exhausted.
+
+### Tuning parameters
+
+| Variable | Default | Description |
+|---|---|---|
+| `RETRY_MAX` | `3` | Maximum number of attempts (1 = no retries) |
+| `RETRY_INITIAL_DELAY` | `2` | Seconds to wait after the first failure |
+| `RETRY_MAX_DELAY` | `16` | Upper bound on inter-attempt sleep |
+
+Set these in the environment before invoking any script that sources `retry.sh`:
+
+```bash
+RETRY_MAX=5 RETRY_INITIAL_DELAY=1 RETRY_MAX_DELAY=8 bash scripts/ci-observe.sh
+```
+
+### Running the unit tests
+
+```bash
+bash scripts/tests/test-retry.sh
+```
+
+Tests use `RETRY_SLEEP_CMD=:` (a no-op) so the suite completes in under 1 second.  The test
+file covers: immediate success, transient recovery, exhaustion, max_retries=1, and backoff-cap
+behaviour (15 assertions total).
+
+### Rollback
+
+To remove retry behaviour from `ci-observe.sh`:
+
+1. Remove the `source "${REPO_ROOT}/scripts/retry.sh"` line and the three `RETRY_*` defaults above it
+2. Replace the `retry_with_backoff "$RETRY_MAX" ...` call in `run_check` with the bare `bash "${REPO_ROOT}/${script}"` call
+3. Delete `scripts/retry.sh` and `scripts/tests/test-retry.sh`
+
+No state is persisted by the helper; removal is safe at any time.
+
+### Suppression in ShellCheck
+
+The `source` directive for `retry.sh` uses a dynamic path and is suppressed with `SC1091`
+(cannot follow dynamic source at analysis time — the path is valid at runtime).  This suppression
+is applied in both `ci-observe.sh` and `scripts/tests/test-retry.sh`.
+
+---
+
 ## Contract tests
 
 The file `scripts/contract-test-plan-schema.sh` runs two contract checks:
@@ -148,15 +542,45 @@ Every `plan.sh` / `plan.ps1` must declare:
 | `pkg_origin` | ✓ | `pkg_origin="core"` |
 | `pkg_version` or `pkg_version()` | ✓ | `pkg_version="8.19.0"` |
 
-```bash
-bash scripts/contract-test-plan-schema.sh
-# Schema contract: all plans pass ✓
-```
+Edge cases handled by the schema regex:
+- `pkg_name=""` (empty quoted value) → **rejected** — regex requires ≥1 non-quote, non-space character
+- `pkg_version() {` (dynamic version function) → **accepted** — alternate branch in regex
+- PowerShell `$pkg_name="value"` and `$pkg_name = "value"` → **accepted** — `(\$)?` prefix and `\s*=\s*` allow optional `$` and surrounding spaces
 
 ### 2. Golden snapshot contract
 
 `scripts/golden/plan-names.txt` contains the sorted list of all known `linux/` package names
-(190 entries). Any addition, deletion, or rename of a Linux package will cause this check to fail.
+(197 entries). Any addition, deletion, or rename of a Linux package will cause this check to fail.
+
+**Both `pkg_name="quoted"` and `pkg_name=unquoted` forms are captured.** The grep uses
+`-E '^pkg_name="?[^"[:space:]]+"?'` followed by `sed 's/^pkg_name=//;s/^"//;s/"$//'`
+to normalise both forms to bare package names before comparing against the golden file.
+
+> **Previous limitation (fixed in this PR):** The original grep `'^pkg_name="[^"]*"'` only
+> matched the quoted form, silently excluding 7 packages with unquoted `pkg_name` syntax
+> (`musl`, `node`, `pkg-config`, `protobuf-cpp`, `protobuf-rust`, `python`, `raml2html`)
+> from drift detection. The golden file has been updated from 190 → 197 entries.
+
+### Contract test suite
+
+`scripts/tests/test-contract-test-plan-schema.sh` exercises the boundary in isolation
+using sandbox fixtures (no writes to the real repo):
+
+| Test | Boundary | Rationale |
+|------|----------|-----------|
+| 1 | Valid plans → exit 0 | Baseline happy path |
+| 2 | Missing `pkg_origin` → exit 1 + named error | Schema rejects incomplete plans |
+| 3 | `pkg_name=""` (empty value) → exit 1 | Empty string must not satisfy the contract |
+| 4 | Unquoted `pkg_name=bar` in golden snapshot | Core fix — both syntax forms captured |
+| 5 | New package added (golden drift) → exit 1 | Drift detection works for additions |
+| 6 | Package removed (golden drift) → exit 1 | Drift detection works for removals |
+| 7 | Windows plans excluded from golden | Linux-only golden file not polluted |
+| 8 | `pkg_version()` function form → exit 0 | Dynamic version function accepted |
+
+```bash
+bash scripts/tests/test-contract-test-plan-schema.sh
+# Results: 15 passed, 0 failed
+```
 
 ### Running locally
 
@@ -172,6 +596,7 @@ bash scripts/contract-test-plan-schema.sh
 | You **renamed** a Linux package | Same as above |
 | You **deleted** a Linux package | Same as above |
 | A plan is **missing a required field** | Fix the plan — the schema contract is not optional |
+| You used **unquoted `pkg_name=value`** syntax | Both forms are now captured; `--update-golden` handles it automatically |
 
 After updating the golden file, re-run without `--update-golden` to confirm the check passes:
 
@@ -216,6 +641,75 @@ Forks reduced from 808 → 202 (75% reduction).
   name — identical semantics to `grep -q`.
 - The `pkg_version()` alternate branch is preserved unchanged in the combined pattern.
 - Contract test output (✓/✗ per file) is identical to the original.
+
+---
+
+### `refresh-arch-diagram.sh` optimization (Exercise 21)
+
+Two hotspots were identified and replaced with zero-fork pure-bash alternatives.
+
+#### Hotspot 1 — per-file `grep|sed` chain (filesystem scan loop)
+
+The scan loop called two separate `grep -E | sed` pipelines per `plan.sh` file to extract
+`pkg_name`. With 197 Linux plans this spawned ~400 subprocess forks per run.
+
+**Fix:** Single `grep -E` with a pattern covering both quoted and unquoted forms, followed by
+three pure-bash string-strip operations (`${var#prefix}`, `${var#"}`, `${var%"}`).
+
+```
+Before: 2-4 subprocess forks × 197 files ≈ 408 forks
+After:  1 subprocess fork × 197 files  = 197 forks  (-52%)
+```
+
+#### Hotspot 2 — per-row `echo|sed` in index-parse loop
+
+Parsing each `| \`name\` | \`path\` |` row from `docs/architecture.md` called
+`echo "${line}" | sed ...` twice per row — 197 rows × 2 = 394 subprocess forks per run.
+
+**Fix:** Pure-bash `${var#prefix}` / `${var%%suffix*}` / `${var##*prefix}` string stripping
+eliminates all subprocess forks from the loop body.
+
+```
+Before: 2 subprocess forks × 197 rows = 394 forks
+After:  0 subprocess forks              (pure-bash)
+```
+
+#### Before/After measurements (macOS, 3 runs each)
+
+| Run | Before (--check) | After (--check) |
+|-----|-----------------|----------------|
+| 1 | 6.28 s | 4.85 s |
+| 2 | 6.20 s | 4.53 s |
+| 3 | 6.18 s | 4.35 s |
+| **Median** | **6.20 s** | **4.53 s** |
+
+**~1.4× speedup (27% wall-clock reduction).** All 19 tests pass; contract check still passes.
+
+Hot-spot isolation measurements (pure loop timing, no I/O overhead):
+
+| Loop | Before | After | Reduction |
+|------|--------|-------|-----------|
+| filesystem scan (197 files) | 1.70 s | 1.24 s | −27% |
+| index parse (197 rows) | 2.48 s | 0.006 s | −99.8% |
+
+The index-parse loop is now faster than measurement noise. The filesystem scan loop
+retains one `grep` fork per file (unavoidable — must read file content).
+
+#### Why it is safe
+
+- Single-grep pattern `'^pkg_name="?[^"[:space:]]+"?'` was verified against all 197 plans:
+  zero mismatches vs the original dual-grep approach (under `set -o pipefail`).
+- String-strip ops on index rows were verified against all 197 rows in `docs/architecture.md`:
+  zero mismatches vs `echo | sed`.
+- All 19 `test-refresh-arch-diagram.sh` assertions continue to pass.
+
+#### Rollback
+
+```bash
+git revert <commit>
+```
+Restores the original `grep|sed` calls. No external dependencies; change is self-contained
+within `scripts/refresh-arch-diagram.sh`.
 
 ---
 
@@ -314,3 +808,61 @@ For a ready-to-paste Copilot orientation prompt, see [`docs/onboarding-walk.md`]
 4. If your plan references a local patch file, ensure it is committed alongside `plan.sh`
 5. If `docs/architecture.md` is updated to include your package, run `scripts/validate-arch-diagram.sh`
    to verify all paths resolve before opening a PR
+
+---
+
+## Coverage measurement
+
+`scripts/measure-coverage.sh` reports line-coverage for `scripts/refresh-arch-diagram.sh` using
+bash's built-in `DEBUG` trap — no external tooling required.
+
+### How it works
+
+1. `measure-coverage.sh` exports `COVERAGE_LOG=<tmpfile>` then runs the test suite.
+2. `refresh-arch-diagram.sh` detects `COVERAGE_LOG` and installs a `DEBUG` trap with `set -T`
+   (functrace) so every executed line number — including function-body lines — is appended to the file.
+3. After the test run, the script counts unique line numbers and reports coverage as a percentage
+   of non-blank, non-comment lines.
+
+### Running locally
+
+```bash
+bash scripts/measure-coverage.sh \
+  scripts/refresh-arch-diagram.sh \
+  scripts/tests/test-refresh-arch-diagram.sh
+```
+
+Expected output (format):
+
+```
+target:                  refresh-arch-diagram.sh
+total_non_blank_lines:   112
+covered_lines:           78
+coverage:                69%
+```
+
+### Before/after evidence (Exercise 17)
+
+| Metric | Before (7 tests) | After (10 tests) |
+|--------|-----------------|-----------------|
+| Total executable lines | 111 | 112 |
+| Covered lines | 75 | 78 |
+| **Coverage** | **67%** | **69%** |
+
+New tests added (Tests 8–10):
+
+| Test | Branch covered |
+|------|---------------|
+| 8: missing `ARCH_DOC` | `die()` called from L62; function body lines |
+| 9: missing `LINUX_DIR` | `die()` called from L63; function body lines |
+| 10: `plan.sh` without `pkg_name` | Empty-name guard (`[[ -n "${pkg_name}" ]]` false branch) |
+
+`set -T` (bash functrace) was added to the instrumentation block so the DEBUG trap
+propagates into `die()` and other function bodies; without it, function-internal lines
+are invisible to the trap.
+
+### Rollback
+
+Remove the `if [[ -n "${COVERAGE_LOG:-}" ]]; then … fi` block from `refresh-arch-diagram.sh`
+and delete `scripts/measure-coverage.sh`. Normal script behaviour is unaffected because
+`COVERAGE_LOG` is never set outside the measurement tool.

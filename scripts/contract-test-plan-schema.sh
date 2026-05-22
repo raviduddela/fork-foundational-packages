@@ -78,10 +78,15 @@ echo "=== pkg_name golden snapshot ==="
 
 # Collect current set of pkg_name values from linux/ plan.sh files only.
 # Windows plans use different syntax and are excluded from the golden file.
+#
+# Handles both syntaxes found in the repo:
+#   Quoted:   pkg_name="curl"    (majority of plans)
+#   Unquoted: pkg_name=raml2html  (7 plans as of initial golden snapshot)
+# The previous grep '^pkg_name="[^"]*"' missed the unquoted form, silently
+# excluding those 7 packages from drift detection.
 CURRENT_NAMES="$(
-  grep -rh '^pkg_name="[^"]*"' "${REPO_ROOT}/linux" \
-    | sed 's/pkg_name="//' \
-    | sed 's/"//' \
+  grep -rh -E '^pkg_name="?[^"[:space:]]+"?' "${REPO_ROOT}/linux" \
+    | sed 's/^pkg_name=//;s/^"//;s/"$//' \
     | sort -u
 )"
 
@@ -105,6 +110,8 @@ else
     GOLDEN_FAILURES=0
   else
     echo "  ✗  Golden snapshot DIVERGED:" >&2
+    # ${var//search/replace} cannot prefix each line; sed is the right tool here (SC2001 not applicable)
+    # shellcheck disable=SC2001
     echo "${DIFF_OUTPUT}" | sed 's/^/       /' >&2
     echo "" >&2
     echo "  Lines starting with '<' are in the golden file but not in the repo (removed/renamed)." >&2

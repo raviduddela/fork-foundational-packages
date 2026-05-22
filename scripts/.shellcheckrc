@@ -1,0 +1,23 @@
+# shellcheck configuration for scripts/
+# Applied by CI step: "ShellCheck scripts/ (strict)" in ci-architecture-validation.yaml
+#
+# Scope: scripts/*.sh only — does not affect plan.sh files under linux/ or windows/
+# Severity: warning is enforced via --severity=warning in the CI step.
+#   NOTE: shellcheck 0.11.0 does NOT honour severity= in rcfiles; use --severity= CLI flag.
+#
+# Optional checks enabled (high-signal, low-noise):
+#   add-default-case     — flag case statements missing a default/wildcard arm
+#   avoid-nullary-conditions — prefer [ -n "$var" ] over [ "$var" ]
+#   deprecate-which      — prefer 'command -v' over 'which' for portability
+#   require-double-brackets — prefer [[ ]] over [ ] in bash scripts
+#
+# To suppress a finding inline, use:
+#   # shellcheck disable=SCXXXX
+#   <flagged line>
+# Always add a plain-English comment on the line before the directive.
+# Document all suppressions in CONTRIBUTING.md § "ShellCheck suppressions".
+
+enable=add-default-case
+enable=avoid-nullary-conditions
+enable=deprecate-which
+enable=require-double-brackets

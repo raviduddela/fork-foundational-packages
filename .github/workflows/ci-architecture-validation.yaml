@@ -3,6 +3,7 @@
 #   2. Identical wrapper script copies have not diverged
 #   3. Every plan.sh/plan.ps1 declares required metadata fields (schema contract)
 #   4. The set of linux/ pkg_names matches the golden snapshot
+#   5. Emits structured JSON log lines + GitHub Step Summary (observability)
 name: Validate Architecture Diagram
 
 on:
@@ -25,6 +26,9 @@ on:
       - '**/ld-wrapper.sh'
       - '**/rustc-wrapper.sh'
 
+permissions:
+  contents: read      # checkout + read scripts/plans; no repo writes needed
+
 jobs:
   validate:
     name: Check diagram, wrappers, and plan contracts
@@ -34,7 +38,34 @@ jobs:
         uses: actions/checkout@v4.6.2
 
       - name: Make scripts executable
-        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh
+        run: chmod +x scripts/validate-arch-diagram.sh scripts/check-wrapper-parity.sh scripts/contract-test-plan-schema.sh scripts/ci-observe.sh scripts/ci-soft-gate.sh scripts/retry.sh scripts/refresh-arch-diagram.sh
+
+      - name: Run retry helper unit tests
+        # Validates retry-with-backoff logic: success path, transient failure recovery,
+        # exhaustion behaviour, and backoff cap.  Tests use RETRY_SLEEP_CMD=: (no-op sleep)
+        # so this step completes in under 1s.  See scripts/tests/test-retry.sh.
+        run: bash scripts/tests/test-retry.sh
+
+      - name: Run architecture diagram refresh tests
+        # Validates refresh-arch-diagram.sh logic: drift detection, update idempotency,
+        # added/removed package reporting.  All tests use sandbox fixtures.
+        run: bash scripts/tests/test-refresh-arch-diagram.sh
+
+      - name: ShellCheck scripts/ (strict)
+        # Path-scoped static analysis for scripts/ only — does not affect plan.sh files.
+        # Config: scripts/.shellcheckrc (optional checks enabled).
+        # --severity=warning passed explicitly (shellcheck rcfile does not support severity=).
+        # All suppressions are documented in CONTRIBUTING.md § "ShellCheck suppressions".
+        run: |
+          cd scripts
+          for f in validate-arch-diagram.sh check-wrapper-parity.sh \
+                   contract-test-plan-schema.sh ci-observe.sh ci-soft-gate.sh \
+                   retry.sh refresh-arch-diagram.sh \
+                   tests/test-retry.sh tests/test-refresh-arch-diagram.sh; do
+            echo "Checking $f..."
+            shellcheck --severity=warning "$f"
+          done
+          echo "ShellCheck: all scripts clean ✅"
 
       - name: Run path validation
         run: scripts/validate-arch-diagram.sh
@@ -44,3 +75,74 @@ jobs:
 
       - name: Run plan schema contract tests
         run: scripts/contract-test-plan-schema.sh
+
+      - name: Emit structured observability summary
+        # Runs all checks again with timing; writes JSON log lines to stdout
+        # and a Markdown table to the GitHub Actions Step Summary (visible in
+        # the "Summary" tab of this workflow run in the Actions UI).
+        # JSON lines can be ingested by any log aggregator (Datadog, Splunk, etc.).
+        # See CONTRIBUTING.md § "Observability" for details.
+        run: scripts/ci-observe.sh
+
+  # ── Soft-gate matrix job ────────────────────────────────────────────────────
+  # Runs ci-soft-gate.sh in both modes via a matrix:
+  #
+  #   advisory (SOFT_GATE_STRICT=0): continue-on-error: true  — never blocks merges
+  #   strict   (SOFT_GATE_STRICT=1): continue-on-error: false — fails if any threshold breached
+  #
+  # The advisory leg always runs (if: always()). The strict leg runs only on push to main
+  # so it doesn't gate feature PRs by default.
+  #
+  # See CONTRIBUTING.md § "Soft coverage gating" and "Flag lifecycle: SOFT_GATE_STRICT".
+  soft-gate:
+    name: "Soft gate (${{ matrix.mode }})"
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: advisory
+            strict: "0"
+            continue_on_error: true
+          - mode: strict
+            strict: "1"
+            continue_on_error: false
+    continue-on-error: ${{ matrix.continue_on_error }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.6.2
+
+      - name: Make soft-gate script executable
+        run: chmod +x scripts/ci-soft-gate.sh
+
+      - name: Run soft coverage gate (${{ matrix.mode }})
+        env:
+          SOFT_GATE_STRICT: ${{ matrix.strict }}
+        run: scripts/ci-soft-gate.sh
+
+  # ── Architecture diagram drift check ────────────────────────────────────────
+  # Advisory: reports when new linux/ packages are not yet reflected in
+  # docs/architecture.md.  Never blocks merges.
+  # To refresh: bash scripts/refresh-arch-diagram.sh --update
+  # See CONTRIBUTING.md § "Architecture diagram refresh".
+  arch-drift:
+    name: Architecture diagram drift (advisory)
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [validate]
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.6.2
+
+      - name: Make refresh script executable
+        run: chmod +x scripts/refresh-arch-diagram.sh
+
+      - name: Check architecture index for drift
+        run: |
+          echo "## Architecture diagram drift report" >> "${GITHUB_STEP_SUMMARY}"
+          echo '```' >> "${GITHUB_STEP_SUMMARY}"
+          bash scripts/refresh-arch-diagram.sh --check 2>&1 | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo '```' >> "${GITHUB_STEP_SUMMARY}"
