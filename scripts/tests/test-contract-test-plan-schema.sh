@@ -168,6 +168,46 @@ assert_contains "schema all pass"               "all plans pass" "${out}"
 rm -rf "${sandbox}"
 echo ""
 
+
+# -- Test 9: CONTRACT_WARN_ONLY=1 exits 0 even with schema violations ----------
+# Rationale: advisory mode must never block CI. Even when a plan is missing
+# required fields, CONTRACT_WARN_ONLY=1 must produce exit 0.
+echo "Test 9: CONTRACT_WARN_ONLY=1 exits 0 on schema violation (advisory mode)"
+sandbox=$(make_sandbox)
+printf 'pkg_name="foo"\npkg_version="1.0"\n' > "${sandbox}/linux/tools/foo/plan.sh"
+printf 'bar\nfoo\n' > "${sandbox}/scripts/golden/plan-names.txt"
+set +e; out=$(CONTRACT_WARN_ONLY=1 run_script "${sandbox}"); rc=$?; set -e
+assert_eq      "exit 0 in warn-only mode"      "0"         "${rc}"
+assert_contains "warn message printed"          "WARN:"     "${out}"
+assert_contains "advisory note in output"       "advisory"  "${out}"
+rm -rf "${sandbox}"
+echo ""
+
+# -- Test 10: CONTRACT_WARN_ONLY=0 (default) exits 1 on violations -----------
+# Rationale: strict mode must still block. Unset must behave as 0.
+echo "Test 10: CONTRACT_WARN_ONLY=0 (default) exits 1 on schema violation (strict mode)"
+sandbox=$(make_sandbox)
+printf 'pkg_name="foo"\npkg_version="1.0"\n' > "${sandbox}/linux/tools/foo/plan.sh"
+printf 'bar\nfoo\n' > "${sandbox}/scripts/golden/plan-names.txt"
+set +e; out=$(CONTRACT_WARN_ONLY=0 run_script "${sandbox}"); rc=$?; set -e
+assert_eq      "exit code 1 in strict mode"    "1"         "${rc}"
+rm -rf "${sandbox}"
+echo ""
+
+# -- Test 11: EMIT_LOG=1 emits JSON with warn_only field ----------------------
+# Rationale: telemetry must surface flag state so dashboards can correlate
+# advisory vs strict runs without parsing log prose.
+echo "Test 11: EMIT_LOG=1 emits JSON containing warn_only field"
+sandbox=$(make_sandbox)
+printf 'bar\nfoo\n' > "${sandbox}/scripts/golden/plan-names.txt"
+set +e; out=$(EMIT_LOG=1 run_script "${sandbox}"); rc=$?; set -e
+assert_eq      "exit 0 on passing run"         "0"         "${rc}"
+assert_contains "JSON emitted"                 '"check"'   "${out}"
+assert_contains "warn_only field present"      '"warn_only"' "${out}"
+assert_contains "warn_only is false by default" 'false'    "${out}"
+rm -rf "${sandbox}"
+echo ""
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 
 print_results
