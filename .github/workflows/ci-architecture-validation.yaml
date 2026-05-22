@@ -26,6 +26,9 @@ on:
       - '**/ld-wrapper.sh'
       - '**/rustc-wrapper.sh'
 
+permissions:
+  contents: read      # checkout + read scripts/plans; no repo writes needed
+
 jobs:
   validate:
     name: Check diagram, wrappers, and plan contracts

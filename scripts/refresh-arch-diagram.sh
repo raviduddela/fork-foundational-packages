@@ -163,7 +163,8 @@ fi
 
 # Build the new section content in a temp file
 NEW_SECTION=$(mktemp)
-trap 'rm -f "${REPO_LIST}" "${INDEX_LIST}" "${ADDED_LIST}" "${REMOVED_LIST}" "${NEW_SECTION}"' EXIT
+ARCH_DOC_TMP=$(mktemp)
+trap 'rm -f "${REPO_LIST}" "${INDEX_LIST}" "${ADDED_LIST}" "${REMOVED_LIST}" "${NEW_SECTION}" "${ARCH_DOC_TMP}"' EXIT
 
 {
   printf '\n---\n\n'
@@ -188,15 +189,14 @@ if grep -qF "${BEGIN_MARKER}" "${ARCH_DOC}"; then
     $0 == end   { skip=0; next }
     skip        { next }
     { print }
-  ' "${ARCH_DOC}" > "${ARCH_DOC}.tmp"
+  ' "${ARCH_DOC}" > "${ARCH_DOC_TMP}"
   # Strip trailing blank lines / separator before the old section
-  sed -e 's/[[:space:]]*$//' "${ARCH_DOC}.tmp" | awk '
+  sed -e 's/[[:space:]]*$//' "${ARCH_DOC_TMP}" | awk '
     /^---$/ { buf=$0; next }
     /^$/    { buf=buf"\n"; next }
     { if(buf!="") { print buf } buf=""; print }
     END { if(buf~/[^[:space:]]/) print buf }
   ' > "${ARCH_DOC}"
-  rm -f "${ARCH_DOC}.tmp"
 fi
 
 cat "${NEW_SECTION}" >> "${ARCH_DOC}"

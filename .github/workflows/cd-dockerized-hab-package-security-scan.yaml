@@ -53,6 +53,9 @@ on:
       #   description: "Chef Habitat package download directory (optional)"
       #   required: false
     
+permissions:
+  contents: read      # minimum required; upload-artifact uses Actions API (no repo write needed)
+
 jobs:
   grype-scan-ubuntu:
     # strategy:

@@ -80,3 +80,48 @@ The shell receives them as environment data (not code), eliminating the injectio
   versions of any `uses:` action are available.
 - No third-party packages or language runtimes are vendored in this repository.
   All build dependencies are resolved at Habitat Studio build time.
+
+---
+
+## Scripted security patches
+
+The improvements below are repeatable. Use the verification commands to confirm current state.
+
+### 1. Workflow least-privilege permissions
+
+All workflows declare explicit `permissions: contents: read` to restrict the default write-all
+GITHUB_TOKEN scope. This limits blast radius if a third-party action in a job is compromised.
+
+**Verify:**
+```bash
+grep -A1 "^permissions:" .github/workflows/*.yaml
+# Expected: contents: read under each workflow
+```
+
+**Re-apply to new workflows:** add the following block after the `on:` section:
+```yaml
+permissions:
+  contents: read
+```
+
+### 2. Temporary file hardening (`refresh-arch-diagram.sh`)
+
+`${ARCH_DOC}.tmp` (predictable path beside the architecture doc) replaced with `$(mktemp)`,
+stored in `ARCH_DOC_TMP` and cleaned up by the EXIT trap.
+
+**Verify:**
+```bash
+grep "ARCH_DOC\.tmp" scripts/refresh-arch-diagram.sh
+# Expected: no output (zero matches)
+```
+
+### Known accepted risk: `curl | bash` installer pattern
+
+`cd-dockerized-hab-package-security-scan.yaml` runs upstream installers:
+- `curl https://raw.githubusercontent.com/habitat-sh/habitat/main/components/hab/install.sh | sudo bash`
+- `curl -sSfL https://get.anchore.io/grype | sh`
+
+**Risk accepted because:**
+- Workflow only triggers via `workflow_dispatch` (manual, not on push/PR)
+- No published checksums from upstream to verify against
+- **Mitigation when available:** pin installer URL to a tagged release commit and add `sha256sum` check
