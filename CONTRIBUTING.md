@@ -308,7 +308,47 @@ Each Dependabot PR should be reviewed for the same criteria as a manual upgrade:
 
 ## Testing and Coverage
 
-## ShellCheck static analysis
+The `scripts/tests/` subsystem contains all bash unit tests for the scripts in `scripts/`.
+Tests use a shared harness (`scripts/tests/test-harness.sh`) — no external framework required.
+
+### Test files
+
+| File | Tests | What it covers |
+|------|-------|----------------|
+| `scripts/tests/test-harness.sh` | (shared) | `assert_eq`, `assert_contains`, `PASS/FAIL` counters, `print_results` |
+| `scripts/tests/test-retry.sh` | 6 / 15 assertions | `scripts/retry.sh` — success, transient recovery, exhaustion, backoff cap |
+| `scripts/tests/test-refresh-arch-diagram.sh` | 10 / 19 assertions | `scripts/refresh-arch-diagram.sh` — all modes, drift detection, edge cases |
+
+### Running locally
+
+```bash
+bash scripts/tests/test-retry.sh
+bash scripts/tests/test-refresh-arch-diagram.sh
+```
+
+### Adding a new test script
+
+1. Create `scripts/tests/test-<name>.sh`
+2. Source the shared harness at the top:
+   ```bash
+   # shellcheck source=test-harness.sh
+   source "$(dirname "$0")/test-harness.sh"
+   ```
+3. Use `assert_eq <desc> <expected> <actual>` and `assert_contains <desc> <needle> <haystack>`
+4. End the script with `print_results` (handles exit code and summary output)
+5. Add the file to the ShellCheck command in the "Running locally" section below and to
+   the CI step `"Run retry helper unit tests"` in `.github/workflows/ci-architecture-validation.yaml`
+
+### Risks
+
+* Tests run the target scripts in subshell sandboxes (temp dirs via `mktemp -d`) to avoid
+  writing to the real repo. If a test leaks a temp dir due to a premature exit, run
+  `rm -rf /tmp/tmp.*` to clean up.
+* `COVERAGE_LOG` is used by `scripts/measure-coverage.sh` to instrument `refresh-arch-diagram.sh`.
+  Running the test suite standalone with `COVERAGE_LOG` set in your shell environment will
+  silently write coverage data to that file — unset it before running tests manually.
+
+
 
 Shell scripts under `scripts/` are checked with [ShellCheck](https://www.shellcheck.net/) as a blocking CI step.
 
@@ -331,12 +371,20 @@ The `.shellcheckrc` is scoped to `scripts/` only. It does **not** apply to `linu
 
 ```bash
 # Run shellcheck with the project config (from repo root)
-shellcheck --rcfile=scripts/.shellcheckrc \
+# NOTE: --severity=warning must be passed on the CLI; shellcheck 0.11.0 ignores
+# the severity= key in .shellcheckrc (known upstream limitation).
+shellcheck --severity=warning --rcfile=scripts/.shellcheckrc \
   scripts/validate-arch-diagram.sh \
   scripts/check-wrapper-parity.sh \
   scripts/contract-test-plan-schema.sh \
   scripts/ci-observe.sh \
-  scripts/ci-soft-gate.sh
+  scripts/ci-soft-gate.sh \
+  scripts/retry.sh \
+  scripts/refresh-arch-diagram.sh \
+  scripts/measure-coverage.sh \
+  scripts/tests/test-harness.sh \
+  scripts/tests/test-retry.sh \
+  scripts/tests/test-refresh-arch-diagram.sh
 ```
 
 ### ShellCheck suppressions
@@ -347,6 +395,8 @@ All inline `# shellcheck disable` directives are documented here with rationale.
 |------|------|----------|-----------|
 | `scripts/ci-observe.sh` | SC2016 | `printf '| %s \| ...'` | `%s` tokens are `printf` format specifiers, not shell variable expansions. Single quotes are correct here. ShellCheck cannot distinguish printf format strings from variable expansion contexts. |
 | `scripts/contract-test-plan-schema.sh` | SC2001 | `sed 's/^/ /'` | ShellCheck suggests `${var//search/replace}` but bash parameter expansion cannot add a prefix to every line of a multi-line string. `sed` is the correct tool for per-line prefixing. |
+| `scripts/refresh-arch-diagram.sh` | SC2064 | `trap "echo \${LINENO} >> …" DEBUG` | The `COVERAGE_LOG` path must expand **now** (at trap-install time) so subprocesses write to the same file. Using double quotes is intentional; SC2064 warns about this but the early-expansion behaviour is required here. |
+| `scripts/refresh-arch-diagram.sh` | SC2016 | `printf '| \`%s\` | \`%s\` |'` | Backtick literals in a `printf` markdown format string — not shell command substitution. Single-quote context is unavoidable inside the `{ … } > file` block. |
 
 To add a new suppression:
 1. Place `# shellcheck disable=SCXXXX` on the line immediately before the flagged code
