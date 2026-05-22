@@ -141,7 +141,7 @@ jobs:
           echo "OUTPUT_FILE=${OUTPUT_FILE}" >> $GITHUB_ENV
           
       - name: Upload Grype Scan Results
-        uses: actions/upload-artifact@v4.3.1
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: grype-results-ubuntu-${{ env.OUTPUT_FILE }}
           path: ${{ env.OUTPUT_FILE }}
@@ -259,7 +259,7 @@ jobs:
           echo "OUTPUT_FILE=$OutputFile" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
                 
       - name: Upload Grype Scan Results
-        uses: actions/upload-artifact@v4.3.1
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: grype-results-windows-${{ env.OUTPUT_FILE }}
           path: ${{ env.OUTPUT_FILE }}
