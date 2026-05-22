@@ -19,7 +19,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${REPO_ROOT}/scripts/contract-test-plan-schema.sh"
 
-# shellcheck source=test-harness.sh
+# shellcheck source=tests/test-harness.sh
 source "$(dirname "$0")/test-harness.sh"
 
 # ── Sandbox builder ───────────────────────────────────────────────────────────
@@ -41,6 +41,8 @@ make_sandbox() {
     > "${sandbox}/linux/tools/bar/plan.sh"
 
   # win: Windows plan — excluded from golden snapshot
+  # Single quotes intentional: $ must not expand in shell; these are PowerShell-style variable names.
+  # shellcheck disable=SC2016
   printf '$pkg_name="winpkg"\n$pkg_origin="core"\n$pkg_version="3.0"\n' \
     > "${sandbox}/windows/tools/win/plan.ps1"
 

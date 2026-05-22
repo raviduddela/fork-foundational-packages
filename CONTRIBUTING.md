@@ -520,11 +520,34 @@ All inline `# shellcheck disable` directives are documented here with rationale.
 | `scripts/refresh-arch-diagram.sh` | SC2016 | `printf '| \`%s\` | \`%s\` |'` | Backtick literals in a `printf` markdown format string — not shell command substitution. Single-quote context is unavoidable inside the `{ … } > file` block. |
 | `scripts/validate-arch-diagram.sh` | SC2154 | `trap '_ec=$?; _t1=...'` | `_ec`, `_t1`, `_dur` are assigned inside the single-quoted trap body. ShellCheck cannot trace variable assignments across single-quote boundaries and incorrectly reports them as unassigned. |
 | `scripts/check-wrapper-parity.sh` | SC2154 | `trap '_ec=$?; _t1=...'` | Same as above — trap body variables assigned and used entirely within the quoted string. |
+| `scripts/contract-test-plan-schema.sh` | SC2329 | `now_iso()` and `emit_log()` inside EMIT_LOG block | These helpers are invoked inside a single-quoted EXIT trap string. ShellCheck cannot trace function calls across single-quote boundaries and incorrectly reports them as never invoked. |
+| `scripts/tests/test-contract-test-plan-schema.sh` | SC2016 | `printf '$pkg_name=...'` | PowerShell-style `$` variable names in fixture string. Single quotes are intentional -- `$` must not expand in shell context. |
+| `scripts/tests/test-refresh-arch-diagram.sh` | SC2016 | `sed -i ... 's/.../\\n.../` and backtick literals | `\n` is a sed escape; backtick literals prevent glob. Single-quote context required in both cases. |
+| All `scripts/` | SC2312 | `.shellcheckrc` (bulk) | 38 occurrences in test assertion calls: `assert_contains "label" "$(cat file)"`. Command substitution in function argument position is the established assertion pattern -- exit code intentionally not captured. |
+| All `scripts/` | SC2310 | `.shellcheckrc` (bulk) | 3 occurrences in `ci-observe.sh` using `||` to capture exit codes. `set -e` is already disabled around these calls. Pattern is intentional. |
+| All `scripts/tests/` | SC1091 | `# shellcheck source=tests/test-harness.sh` | Updated from `source=test-harness.sh` so `-x` can resolve the file when shellcheck runs from the `scripts/` directory. |
 
 To add a new suppression:
 1. Place `# shellcheck disable=SCXXXX` on the line immediately before the flagged code
 2. Add a comment on the line above the directive explaining *why* the finding does not apply
 3. Add a row to the table above in this file
+
+### Autofix script
+
+`scripts/autofix-shellcheck.sh` is a repeatable fix helper:
+
+```bash
+# Dry-run: print all findings (no changes)
+bash scripts/autofix-shellcheck.sh
+
+# Apply: insert disable directives for safe-to-suppress findings (SC2016, SC2329, SC1091)
+bash scripts/autofix-shellcheck.sh --apply
+
+# Rollback all autofix changes:
+git checkout scripts/
+```
+
+Codes requiring manual fix or bulk suppression in `.shellcheckrc`: `SC2312`, `SC2310`, `SC2154`.
 
 
 

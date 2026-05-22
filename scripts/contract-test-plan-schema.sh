@@ -48,12 +48,16 @@ CONTRACT_WARN_ONLY="${CONTRACT_WARN_ONLY:-0}"
 # --- Structured logging helpers (activated by EMIT_LOG=1) -------------------
 _T0=0
 if [[ -n "${EMIT_LOG:-}" ]]; then
+  # Invoked inside the EXIT trap string; ShellCheck cannot trace calls inside single-quoted trap bodies.
+  # shellcheck disable=SC2329
   now_iso() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
   now_ms() {
     date +%s%3N 2>/dev/null | grep -qE '^[0-9]{13}$' && date +%s%3N && return
     python3 -c "import time; print(int(time.time()*1000))" 2>/dev/null && return
     echo $(( $(date +%s) * 1000 ))
   }
+  # Invoked inside the EXIT trap string; ShellCheck cannot trace calls inside single-quoted trap bodies.
+  # shellcheck disable=SC2329
   emit_log() {
     local status="$1" items="$2" detail="$3"
     local warn_only

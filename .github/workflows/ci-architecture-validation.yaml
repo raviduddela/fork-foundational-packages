@@ -53,9 +53,10 @@ jobs:
 
       - name: ShellCheck scripts/ (strict)
         # Path-scoped static analysis for scripts/ only — does not affect plan.sh files.
-        # Config: scripts/.shellcheckrc (optional checks enabled).
-        # --severity=warning passed explicitly (shellcheck rcfile does not support severity=).
-        # All suppressions are documented in CONTRIBUTING.md § "ShellCheck suppressions".
+        # Config: scripts/.shellcheckrc (optional checks enabled; bulk suppressions documented).
+        # --severity=info: upgraded from warning in ex14 (captures info-level findings).
+        # -x: follow source directives (fixes SC1091 for test-harness.sh sourcing).
+        # All inline suppressions documented in CONTRIBUTING.md § "ShellCheck suppressions".
         run: |
           cd scripts
           for f in validate-arch-diagram.sh check-wrapper-parity.sh \
@@ -64,7 +65,7 @@ jobs:
                    tests/test-retry.sh tests/test-refresh-arch-diagram.sh \
                    tests/test-contract-test-plan-schema.sh tests/test-harness.sh; do
             echo "Checking $f..."
-            shellcheck --severity=warning "$f"
+            shellcheck --severity=info -x "$f"
           done
           echo "ShellCheck: all scripts clean ✅"
 

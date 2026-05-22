@@ -11,7 +11,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # ── Shared test harness (assert_eq, assert_contains, PASS/FAIL, print_results) ─
-# shellcheck source=test-harness.sh
+# shellcheck source=tests/test-harness.sh
 source "$(dirname "$0")/test-harness.sh"
 
 # ── Load helper (override sleep to keep tests instant) ───────────────────────
