@@ -14,6 +14,32 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+# --- Structured logging helpers (activated by EMIT_LOG=1) -------------------
+# Set EMIT_LOG=1 to emit a JSON line: {timestamp,check,status,duration_ms,items_checked,detail}
+_PAIRS_CHECKED=0
+_T0=0
+if [[ -n "${EMIT_LOG:-}" ]]; then
+  now_iso() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+  now_ms() {
+    date +%s%3N 2>/dev/null | grep -qE '^[0-9]{13}$' && date +%s%3N && return
+    python3 -c "import time; print(int(time.time()*1000))" 2>/dev/null && return
+    echo $(( $(date +%s) * 1000 ))
+  }
+  emit_log() {
+    local check="$1" status="$2" duration_ms="$3" items="$4" detail="$5"
+    printf '{"timestamp":"%s","check":"%s","status":"%s","duration_ms":%s,"items_checked":%s,"detail":"%s"}
+'       "$(now_iso)" "$check" "$status" "$duration_ms" "$items" "$detail"
+  }
+  _T0=$(now_ms)
+  trap '_ec=$?; _t1=$(now_ms); _dur=$(( _t1 - _T0 ))
+    if [[ $_ec -eq 0 ]]; then
+      emit_log "wrapper-parity" "pass" "$_dur" "$_PAIRS_CHECKED" "All $_PAIRS_CHECKED pairs identical"
+    else
+      emit_log "wrapper-parity" "fail" "$_dur" "$_PAIRS_CHECKED" "${FAILURES} pair(s) diverged"
+    fi' EXIT
+fi
+# ----------------------------------------------------------------------------
+
 
 FAILURES=0
 
@@ -22,6 +48,7 @@ check_pair() {
   local label="$1" file_a="$2" file_b="$3"
   local abs_a="${REPO_ROOT}/${file_a}"
   local abs_b="${REPO_ROOT}/${file_b}"
+  _PAIRS_CHECKED=$(( _PAIRS_CHECKED + 1 ))
 
   if [[ ! -f "${abs_a}" ]]; then
     echo "  ✗  MISSING reference file: ${file_a}" >&2
